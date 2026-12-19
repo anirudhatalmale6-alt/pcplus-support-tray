@@ -7,6 +7,7 @@ using System.Net.Sockets;
 using System.Text.Json;
 using System.Windows.Forms;
 using PCPlus.Core.IPC;
+using PCPlus.Core.Interfaces;
 using PCPlus.Core.Models;
 using PCPlus.Tray.Forms;
 
@@ -62,11 +63,11 @@ namespace PCPlus.Tray
                 ContextMenuStrip = CreateMenu()
             };
 
-            _trayIcon.DoubleClick += (s, e) => ShowDashboard();
+            _trayIcon.DoubleClick += (s, e) => ShowSupportCenter("home");
             _trayIcon.Click += (s, e) =>
             {
                 if (e is MouseEventArgs me && me.Button == MouseButtons.Left)
-                    ShowDashboard();
+                    ShowSupportCenter("flyout");
             };
 
             // Initial connection after brief delay (service may still be starting)
@@ -429,9 +430,14 @@ namespace PCPlus.Tray
             menu.Items.Add(header);
             menu.Items.Add(new ToolStripSeparator());
 
-            // Health Dashboard (primary)
-            var dashItem = new ToolStripMenuItem("Health Dashboard")
+            // Support Center (new customer-facing design)
+            var scItem = new ToolStripMenuItem("Open Support Center")
             { Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
+            scItem.Click += (s, e) => ShowSupportCenter("home");
+            menu.Items.Add(scItem);
+
+            // Protection Console (previous dashboard window - all protection tools)
+            var dashItem = new ToolStripMenuItem("Protection Console");
             dashItem.Click += (s, e) => ShowDashboard();
             menu.Items.Add(dashItem);
 
@@ -641,6 +647,64 @@ namespace PCPlus.Tray
         }
 
         private MainForm? _mainForm;
+        private SupportCenter.SupportCenterWindow? _supportCenter;
+        private bool? _webViewOk;
+
+        /// <summary>Opens the PC Plus Support Center (new design). Falls back to the classic window
+        /// if the Microsoft Edge WebView2 runtime is missing on this PC.</summary>
+        private void ShowSupportCenter(string page)
+        {
+            try
+            {
+                _webViewOk ??= SupportCenter.SupportCenterAssets.WebViewAvailable();
+                if (_webViewOk != true) { ShowMainForm("dashboard"); return; }
+                if (_supportCenter == null || _supportCenter.IsDisposed)
+                {
+                    _supportCenter = new SupportCenter.SupportCenterWindow
+                    {
+                        EditionProvider = GetEditionAsync,
+                        OpenConsole = () => ShowMainForm("dashboard")
+                    };
+                    _ = _supportCenter.Handle;
+                }
+                _supportCenter.Open(page);
+            }
+            catch (Exception ex)
+            {
+                try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "pcplus-supportcenter.log"), DateTime.Now + " " + ex + Environment.NewLine); } catch { }
+                ShowMainForm("dashboard");
+            }
+        }
+
+        /// <summary>Edition shown in the Support Center: comes from the PC Plus service (dashboard-controlled licence).</summary>
+        private async Task<object?> GetEditionAsync()
+        {
+            string tier = "Free"; bool connected = false; int modules = 0; double? score = null;
+            var version = Application.ProductVersion.Split('+')[0];
+            try
+            {
+                if (_ipc.IsConnected)
+                {
+                    var st = await Task.Run(async () => await _ipc.GetServiceStatusAsync());
+                    var rep = st.Success ? st.GetData<ServiceStatusReport>() : null;
+                    if (rep != null)
+                    {
+                        connected = true;
+                        tier = (rep.License?.Tier ?? LicenseTier.Free).ToString();
+                        modules = rep.Modules.Count(m => m.IsRunning);
+                        if (!string.IsNullOrEmpty(rep.Version)) version = rep.Version;
+                    }
+                    if (tier != "Free")
+                    {
+                        var sec = await Task.Run(async () => await _ipc.GetSecurityScoreAsync());
+                        var r = sec.Success ? sec.GetData<SecurityScanResult>() : null;
+                        if (r != null && r.TotalScore > 0) score = r.TotalScore;
+                    }
+                }
+            }
+            catch { }
+            return new { tier, paid = tier != "Free", connected, modules, score, version };
+        }
         private SystemInfoForm? _sysInfoForm;
 
         private void ShowDashboard()

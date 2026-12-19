@@ -1,0 +1,17 @@
+{
+  "portal": "https://support.pcpluscomputing.com/",
+  "chat": "https://support.pcpluscomputing.com/livechat.html",
+  "remote": "https://support.pcpluscomputing.com/remotesupport.html",
+  "quickassist": "https://apps.microsoft.com/detail/9p7bp5vnwkx5",
+  "phone": "tel:+16047601662",
+  "whatsapp": "https://wa.me/16047601662",
+  "email": "mailto:pcpluscomputing@gmail.com",
+  "contact": "https://pcpluscomputing.com/contact-us/",
+  "website": "https://pcpluscomputing.com/",
+  "speed": "https://fast.com/",
+  "help": "https://support.microsoft.com/windows",
+  "ticketApi": "https://support.pcpluscomputing.com/submit-ticket",
+  "noticeApi": "",
+  "download": "https://download.pcpluscomputing.com/",
+  "upgrade": "https://pcpluscomputing.com/contact-us/"
+}

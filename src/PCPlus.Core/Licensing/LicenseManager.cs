@@ -294,10 +294,14 @@ namespace PCPlus.Core.Licensing
             return Encoding.UTF8.GetString(bytes);
         }
 
-        private static LicenseTier ParseTier(string? tier) => tier?.ToLower() switch
+        private static LicenseTier ParseTier(string? tier) => ParseTierName(tier);
+
+        /// <summary>Tier from any name the dashboard or a licence server may send.
+        /// "Home" = Standard, "Business"/"Enterprise" = Premium (older dashboard names).</summary>
+        public static LicenseTier ParseTierName(string? tier) => tier?.Trim().ToLowerInvariant() switch
         {
-            "standard" => LicenseTier.Standard,
-            "premium" => LicenseTier.Premium,
+            "standard" or "home" or "1" => LicenseTier.Standard,
+            "premium" or "business" or "enterprise" or "2" => LicenseTier.Premium,
             _ => LicenseTier.Free
         };
 

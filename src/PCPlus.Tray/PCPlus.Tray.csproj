@@ -9,7 +9,7 @@
     <ApplicationIcon>..\..\SupportTray\icon.ico</ApplicationIcon>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>5.26.0</Version>
+    <Version>5.28.0</Version>
     <Company>PC Plus Computing</Company>
     <Product>PC Plus Endpoint Protection</Product>
     <Description>PC Plus Endpoint Protection - System Tray UI</Description>
@@ -20,6 +20,12 @@
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="8.0.0" />
     <PackageReference Include="Microsoft.VisualBasic" Version="10.3.0" />
     <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="8.0.0" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Support Center design (HTML/CSS/JS/images), embedded so auto-update always ships it -->
+    <EmbeddedResource Include="SupportCenter\Assets\**\*" LogicalName="SC/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

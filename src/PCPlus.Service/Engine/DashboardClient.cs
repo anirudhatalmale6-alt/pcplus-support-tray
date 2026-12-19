@@ -329,6 +329,13 @@ namespace PCPlus.Service.Engine
                             $"Remediation '{change.Value}': {(remResult.Success ? "OK" : "FAILED")} - {remResult.Message}");
                     }
                 }
+                else if (change.Key == "licenseTier" || change.Key == "activeTier")
+                {
+                    var tier = PCPlus.Core.Licensing.LicenseManager.ParseTierName(change.Value);
+                    _config.SetValue("activeTier", tier.ToString());
+                    _config.SetValue("dashboardTier", tier.ToString());
+                    await _engine.ApplyTierAsync(tier, "PC Plus dashboard");
+                }
                 else
                 {
                     _config.SetValue(change.Key, change.Value);

@@ -229,7 +229,7 @@ namespace SupportTray
             try
             {
                 var scope = new ManagementScope(wmiNamespace);
-                var opts = new EnumerationOptions { Timeout = TimeSpan.FromSeconds(3) };
+                var opts = new System.Management.EnumerationOptions { Timeout = TimeSpan.FromSeconds(3) };
                 using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery(query), opts);
                 using var results = searcher.Get();
                 bool foundCpu = false, foundGpu = false;
@@ -278,7 +278,7 @@ namespace SupportTray
             try
             {
                 var scope = new ManagementScope("root\\WMI");
-                var opts = new EnumerationOptions { Timeout = TimeSpan.FromSeconds(3) };
+                var opts = new System.Management.EnumerationOptions { Timeout = TimeSpan.FromSeconds(3) };
                 using var searcher = new ManagementObjectSearcher(scope,
                     new ObjectQuery("SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature"), opts);
                 using var results = searcher.Get();

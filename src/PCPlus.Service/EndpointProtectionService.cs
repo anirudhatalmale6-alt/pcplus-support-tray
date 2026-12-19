@@ -69,6 +69,19 @@ namespace PCPlus.Service
                 }
             }
 
+            // A tier set by PC Plus on the dashboard always wins (Free <-> paid managed centrally)
+            if (!string.IsNullOrEmpty(_config.DashboardTier))
+            {
+                var dashTier = LicenseManager.ParseTierName(_config.DashboardTier);
+                license = new PCPlus.Core.Models.LicenseInfo
+                {
+                    IsValid = true,
+                    Tier = dashTier,
+                    StatusMessage = "Set by PC Plus dashboard"
+                };
+                _logger.LogInformation("License set by dashboard: {Tier}", dashTier);
+            }
+
             _engine.License = license;
 
             _logger.LogInformation("License: Tier={Tier}, Valid={Valid}, Device={DeviceId}",
@@ -141,7 +154,7 @@ namespace PCPlus.Service
             {
                 while (await licenseValidationTimer.WaitForNextTickAsync(stoppingToken))
                 {
-                    if (!string.IsNullOrEmpty(_config.LicenseServerUrl))
+                    if (!string.IsNullOrEmpty(_config.LicenseServerUrl) && string.IsNullOrEmpty(_config.DashboardTier))
                     {
                         var valid = await licenseManager.ValidateAsync();
                         _engine.License = licenseManager.CurrentLicense;

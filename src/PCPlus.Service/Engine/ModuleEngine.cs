@@ -14,6 +14,7 @@ namespace PCPlus.Service.Engine
     public class ModuleEngine : IModuleContext, IDisposable
     {
         private readonly Dictionary<string, IModule> _modules = new();
+        private readonly HashSet<string> _initialized = new();
         private readonly List<Alert> _alerts = new();
         private readonly object _alertLock = new();
         private readonly IpcServer _ipcServer;
@@ -84,6 +85,7 @@ namespace PCPlus.Service.Engine
                 try
                 {
                     await module.InitializeAsync(this);
+                    _initialized.Add(id);
                     await module.StartAsync(_cts.Token);
                     Log(LogLevel.Info, "engine", $"Module '{id}' ({module.Name} v{module.Version}) started");
                     _auditLogger.Log("engine", "module_started", $"Module {id} started");
@@ -96,6 +98,55 @@ namespace PCPlus.Service.Engine
 
             Log(LogLevel.Info, "engine",
                 $"Engine started. {_modules.Values.Count(m => m.IsRunning)} modules running.");
+        }
+
+        /// <summary>
+        /// Switch the licence tier while running (e.g. Free -> Premium from the PC Plus dashboard).
+        /// Starts modules the new tier allows and stops modules it no longer allows. No restart needed.
+        /// </summary>
+        public async Task ApplyTierAsync(LicenseTier tier, string source)
+        {
+            var old = License.Tier;
+            License = new LicenseInfo
+            {
+                IsValid = true,
+                Tier = tier,
+                StatusMessage = $"Set by {source}",
+                LastValidated = DateTime.UtcNow,
+                CustomerId = License.CustomerId,
+                DeviceId = License.DeviceId
+            };
+            Log(LogLevel.Info, "engine", $"Licence tier changed {old} -> {tier} ({source})");
+            _auditLogger.Log("engine", "tier_changed", $"{old} -> {tier} ({source})");
+
+            var token = _cts?.Token ?? CancellationToken.None;
+            foreach (var (id, module) in _modules)
+            {
+                var disabled = _config.ModuleOverrides.TryGetValue(id, out var enabled) && !enabled;
+                var allowed = module.RequiredTier <= tier && !disabled;
+                try
+                {
+                    if (allowed && !module.IsRunning)
+                    {
+                        if (!_initialized.Contains(id))
+                        {
+                            await module.InitializeAsync(this);
+                            _initialized.Add(id);
+                        }
+                        await module.StartAsync(token);
+                        Log(LogLevel.Info, "engine", $"Module '{id}' started (tier {tier})");
+                    }
+                    else if (!allowed && module.IsRunning && module.RequiredTier > tier)
+                    {
+                        await module.StopAsync();
+                        Log(LogLevel.Info, "engine", $"Module '{id}' stopped (needs {module.RequiredTier}, tier now {tier})");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log(LogLevel.Error, "engine", $"Tier change: module '{id}' failed: {ex.Message}");
+                }
+            }
         }
 
         public async Task StopAsync()

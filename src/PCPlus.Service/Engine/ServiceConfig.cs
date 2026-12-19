@@ -94,6 +94,8 @@ namespace PCPlus.Service.Engine
         public string LicenseKey => Get("licenseKey", "");
         public string LicenseServerUrl => Get("licenseServerUrl", "");
         public LicenseTier ActiveTier => Enum.TryParse<LicenseTier>(Get("activeTier", "Free"), true, out var t) ? t : LicenseTier.Free;
+        /// <summary>Tier chosen by PC Plus on the dashboard ("" = never set). Wins over everything else.</summary>
+        public string DashboardTier => Get("dashboardTier", "");
 
         // Integrations
         public string TacticalRmmUrl => Get("tacticalRmmUrl", "https://rmm.pcpluscomputing.com");
