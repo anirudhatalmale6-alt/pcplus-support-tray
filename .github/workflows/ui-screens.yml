@@ -39,8 +39,10 @@ jobs:
             Get-Process PCPlusService -ErrorAction SilentlyContinue | Stop-Process -Force
             $cfg = @{ autoUpdateInstall = "false"; autoUpdateIntervalHours = "999"; activeTier = $tier; dashboardTier = $tier; customerName = "PC Plus Test" }
             $cfg | ConvertTo-Json | Set-Content "$cfgDir\config.json"
-            Start-Process -FilePath "out\Service\PCPlusService.exe" -WorkingDirectory "out\Service" -WindowStyle Hidden
-            Start-Sleep -Seconds 25
+            Start-Sleep -Seconds 3
+            Start-Process -FilePath "out\Service\PCPlusService.exe" -WorkingDirectory "out\Service" -WindowStyle Hidden -RedirectStandardOutput "shots\service-$tier.out.txt" -RedirectStandardError "shots\service-$tier.err.txt"
+            Start-Sleep -Seconds 30
+            Get-Process PCPlusService -ErrorAction SilentlyContinue | Format-Table Id, StartTime | Out-String | Add-Content "shots\service-$tier.out.txt"
           }
           function Page($arg, $page, $name, $wait = 24) {
             Get-Process PCPlusTray -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -65,7 +67,8 @@ jobs:
 
           Get-Process PCPlusTray, PCPlusService -ErrorAction SilentlyContinue | Stop-Process -Force
           Get-ChildItem "$env:LOCALAPPDATA\Temp\pcplus-supportcenter.log" -ErrorAction SilentlyContinue | Copy-Item -Destination shots\
-          Get-ChildItem "$env:ProgramData\PCPlusEndpoint\Logs" -ErrorAction SilentlyContinue -Recurse | Select-Object -First 5 | Copy-Item -Destination shots\ -ErrorAction SilentlyContinue
+          Copy-Item "$env:ProgramData\PCPlusEndpoint\Logs\*" -Destination shots\ -Recurse -ErrorAction SilentlyContinue
+          Copy-Item "$env:ProgramData\PCPlusEndpoint\config.json" -Destination shots\ -ErrorAction SilentlyContinue
 
       - uses: actions/upload-artifact@v4
         if: always()

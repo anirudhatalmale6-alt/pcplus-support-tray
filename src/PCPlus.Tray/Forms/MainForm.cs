@@ -205,19 +205,32 @@ namespace PCPlus.Tray.Forms
 
             // Bottom: V1.2.2 shield artwork + service status
             var art = Theme.ThemeAssets.Get("SC/sidebar.jpg");
+            int artFull = art != null ? Math.Min(200, (int)Math.Round(224.0 * art.Height / art.Width)) : 0;
             var statusPanel = new Panel
             {
                 Dock = DockStyle.Bottom,
-                Height = art != null ? 44 + Math.Min(200, (int)Math.Round(224.0 * art.Height / art.Width)) : 55,
+                Height = 44 + artFull,
                 BackColor = Color.Transparent
             };
+            // Small screens: shrink/hide the artwork so every menu item stays visible
+            void FitArt()
+            {
+                int need = 12 * 48 + 30; // menu items + spacing
+                int free = ClientSize.Height - (brandPanelHeight()) - need - 44;
+                int h = Math.Max(0, Math.Min(artFull, free));
+                if (h < 90) h = 0;
+                if (statusPanel.Height != 44 + h) { statusPanel.Height = 44 + h; statusPanel.Invalidate(); }
+            }
+            int brandPanelHeight() => _sidebar.Controls.Count > 0 ? _sidebar.Controls.OfType<Panel>().Where(p => p.Dock == DockStyle.Top).Sum(p => p.Height) : 97;
+            Resize += (s, e) => FitArt();
+            Shown += (s, e) => FitArt();
             statusPanel.Paint += (s, e) =>
             {
                 var g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-                if (art != null)
+                if (art != null && statusPanel.Height > 44)
                 {
                     int h = statusPanel.Height - 44;
                     var dest = new Rectangle(0, 44, statusPanel.Width, h);
@@ -422,7 +435,7 @@ namespace PCPlus.Tray.Forms
                 using var tagFont = new Font("Segoe UI", 7.5f);
                 using var tagBrush = new SolidBrush(Color.FromArgb(120, 130, 145));
                 g.DrawString("Your Security Is Our Priority", tagFont, tagBrush, 0, 30);
-                var verText = $"v{Application.ProductVersion}";
+                var verText = $"v{Application.ProductVersion.Split('+')[0]}";
                 var verSize = g.MeasureString(verText, tagFont);
                 g.DrawString(verText, tagFont, tagBrush, footer.Width - verSize.Width, 12);
                 g.DrawString("pcpluscomputing.com  |  604-760-1662", tagFont, tagBrush, footer.Width - 230, 30);
@@ -4310,9 +4323,10 @@ namespace PCPlus.Tray.Forms
         {
             return new Label
             {
-                Text = text, AutoSize = true,
-                Font = new Font("Segoe UI", 16, FontStyle.Bold),
-                ForeColor = TextDark, Location = new Point(24, 14),
+                // The page name is in the V1.2.2 header band now; this stays as a small section caption
+                Text = text.ToUpperInvariant(), AutoSize = true,
+                Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Regular),
+                ForeColor = TextMuted, Location = new Point(24, 18),
                 BackColor = Color.Transparent
             };
         }
