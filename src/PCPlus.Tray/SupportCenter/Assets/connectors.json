@@ -11,7 +11,7 @@
   "speed": "https://fast.com/",
   "help": "https://support.microsoft.com/windows",
   "ticketApi": "https://support.pcpluscomputing.com/submit-ticket",
-  "noticeApi": "",
+  "noticeApi": "https://dashboard.pcpluscomputing.com/api/endpoint/notices",
   "download": "https://download.pcpluscomputing.com/",
   "upgrade": "https://pcpluscomputing.com/contact-us/"
 }

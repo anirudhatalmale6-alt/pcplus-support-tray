@@ -49,6 +49,9 @@ namespace PCPlus.Service
         {
             _logger.LogInformation("PC Plus Endpoint Protection Service starting...");
 
+            // Safety net: fix DNS left on 127.0.0.1 by the old local DNS filter (no-op on healthy PCs)
+            DnsRepair.Run(msg => _logger.LogWarning("{Msg}", msg));
+
             // Load and validate license
             var licenseManager = new LicenseManager();
             var license = licenseManager.LoadLicense();
@@ -154,6 +157,7 @@ namespace PCPlus.Service
             {
                 while (await licenseValidationTimer.WaitForNextTickAsync(stoppingToken))
                 {
+                    DnsRepair.Run(msg => _logger.LogWarning("{Msg}", msg));
                     if (!string.IsNullOrEmpty(_config.LicenseServerUrl) && string.IsNullOrEmpty(_config.DashboardTier))
                     {
                         var valid = await licenseManager.ValidateAsync();
