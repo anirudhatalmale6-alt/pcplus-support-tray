@@ -1,0 +1,22 @@
+[Unit]
+Description=PC Plus tray notices (banner notifications)
+After=network.target
+
+[Service]
+User=www-data
+Group=www-data
+Environment=PORT=5011
+Environment=TZ=America/Vancouver
+Environment=NOTICES_FILE=/var/lib/pcplus-notices/notices.json
+Environment=DASHBOARD_DB=/opt/pcplus-dashboard/data/dashboard.db
+ExecStart=/usr/bin/python3 /opt/pcplus-notices/pcplus_notices.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/pcplus-notices
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
