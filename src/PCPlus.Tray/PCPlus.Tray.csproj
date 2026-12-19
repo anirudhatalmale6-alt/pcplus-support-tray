@@ -26,6 +26,7 @@
   <ItemGroup>
     <!-- Support Center design (HTML/CSS/JS/images), embedded so auto-update always ships it -->
     <EmbeddedResource Include="SupportCenter\Assets\**\*" LogicalName="SC/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Theme\Icons\*.png" LogicalName="ICON/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

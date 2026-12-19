@@ -21,16 +21,17 @@ namespace PCPlus.Tray.Forms
         private bool _usingLocalFallback;
 
         // Theme colors - Malwarebytes-inspired professional look
-        private static readonly Color SidebarBg = Color.FromArgb(16, 20, 30);
-        private static readonly Color SidebarText = Color.FromArgb(160, 175, 200);
-        private static readonly Color SidebarActive = Color.FromArgb(25, 32, 48);
-        private static readonly Color SidebarHover = Color.FromArgb(22, 28, 40);
-        private static readonly Color ContentBg = Color.FromArgb(230, 234, 242);
-        private static readonly Color CardBg = Color.White;
-        private static readonly Color CardBorder = Color.FromArgb(228, 232, 240);
-        private static readonly Color TextDark = Color.FromArgb(20, 24, 36);
-        private static readonly Color TextMuted = Color.FromArgb(108, 117, 135);
-        private static readonly Color AccentTeal = Color.FromArgb(37, 150, 190);
+        // V1.2.2 design palette (PC Plus Support Center look)
+        private static readonly Color SidebarBg = Color.FromArgb(6, 40, 74);
+        private static readonly Color SidebarText = Color.FromArgb(226, 240, 252);
+        private static readonly Color SidebarActive = Color.FromArgb(8, 120, 201);
+        private static readonly Color SidebarHover = Color.FromArgb(13, 66, 112);
+        private static readonly Color ContentBg = Color.FromArgb(229, 243, 255);
+        private static readonly Color CardBg = Color.FromArgb(250, 253, 255);
+        private static readonly Color CardBorder = Color.FromArgb(181, 216, 237);
+        private static readonly Color TextDark = Color.FromArgb(9, 35, 61);
+        private static readonly Color TextMuted = Color.FromArgb(77, 102, 128);
+        private static readonly Color AccentTeal = Color.FromArgb(8, 120, 201);
         private static readonly Color AccentGreen = Color.FromArgb(16, 185, 129);
         private static readonly Color AccentOrange = Color.FromArgb(245, 158, 11);
         private static readonly Color AccentRed = Color.FromArgb(239, 68, 68);
@@ -74,6 +75,23 @@ namespace PCPlus.Tray.Forms
         private Panel _contentArea = null!;
         private Panel _headerBar = null!;
         private string _currentView = "dashboard";
+        /// <summary>Set by the tray: "Support Center" in the menu opens the V1.2.2 support pages.</summary>
+        public Action? OpenSupportCenter { get; set; }
+        private static readonly Dictionary<string, (string Title, string Sub)> ViewTitles = new()
+        {
+            ["dashboard"] = ("Dashboard", "Your computer's health and protection at a glance"),
+            ["scanner"] = ("Scanner", "Scan this computer for threats and security issues"),
+            ["protection"] = ("Real-Time Protection", "Live protection running on this computer"),
+            ["history"] = ("Detection History", "Threats and security events found on this computer"),
+            ["lockdown"] = ("Lockdown Mode", "Emergency isolation when a threat is detected"),
+            ["advisor"] = ("Trusted Advisor", "Your security score and what to improve"),
+            ["vulnerability"] = ("Vulnerability", "Missing updates and weak spots"),
+            ["wifi"] = ("WiFi Security", "Wireless networks and how safe they are"),
+            ["dns"] = ("DNS Protection", "Safe browsing and blocked websites"),
+            ["policies"] = ("Policy Engine", "Security rules applied to this computer"),
+            ["support"] = ("Support Center", "Tickets, live chat and remote help"),
+            ["system"] = ("System Info", "Hardware and Windows details"),
+        };
         private readonly Dictionary<string, Panel> _navButtons = new();
 
         public MainForm(IpcClient ipc)
@@ -131,60 +149,46 @@ namespace PCPlus.Tray.Forms
         {
             _sidebar = new Panel
             {
-                Dock = DockStyle.Left, Width = 220,
+                Dock = DockStyle.Left, Width = 224,
                 BackColor = SidebarBg
             };
+            _sidebar.Paint += (s, e) =>
+            {
+                using var bg = new LinearGradientBrush(_sidebar.ClientRectangle.IsEmpty ? new Rectangle(0, 0, 1, 1) : _sidebar.ClientRectangle,
+                    Color.FromArgb(5, 25, 47), Color.FromArgb(6, 54, 94), LinearGradientMode.ForwardDiagonal);
+                e.Graphics.FillRectangle(bg, _sidebar.ClientRectangle);
+                using var edge = new Pen(Color.FromArgb(20, 113, 163));
+                e.Graphics.DrawLine(edge, _sidebar.Width - 1, 0, _sidebar.Width - 1, _sidebar.Height);
+            };
 
-            // Logo/brand area
+            // Logo (V1.2.2 artwork)
+            var logo = Theme.ThemeAssets.Get("SC/logo.jpg");
             var brandPanel = new Panel
             {
-                Dock = DockStyle.Top, Height = 70,
+                Dock = DockStyle.Top,
+                Height = logo != null ? (int)Math.Round(224.0 * logo.Height / logo.Width) : 70,
                 BackColor = Color.Transparent
             };
             brandPanel.Paint += (s, e) =>
             {
                 var g = e.Graphics;
-                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                if (logo != null) { g.DrawImage(logo, new Rectangle(0, 0, brandPanel.Width, brandPanel.Height)); return; }
                 g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-
-                // Shield icon
-                using var shieldBrush = new SolidBrush(AccentTeal);
-                var shieldRect = new Rectangle(18, 18, 32, 36);
-                var shieldPath = new GraphicsPath();
-                shieldPath.AddArc(shieldRect.X, shieldRect.Y, 14, 14, 180, 90);
-                shieldPath.AddArc(shieldRect.Right - 14, shieldRect.Y, 14, 14, 270, 90);
-                shieldPath.AddLine(shieldRect.Right, shieldRect.Y + 7, shieldRect.Right, shieldRect.Y + shieldRect.Height / 2);
-                shieldPath.AddLine(shieldRect.Right, shieldRect.Y + shieldRect.Height / 2,
-                    shieldRect.X + shieldRect.Width / 2, shieldRect.Bottom);
-                shieldPath.AddLine(shieldRect.X + shieldRect.Width / 2, shieldRect.Bottom,
-                    shieldRect.X, shieldRect.Y + shieldRect.Height / 2);
-                shieldPath.AddLine(shieldRect.X, shieldRect.Y + shieldRect.Height / 2, shieldRect.X, shieldRect.Y + 7);
-                shieldPath.CloseFigure();
-                g.FillPath(shieldBrush, shieldPath);
-
-                // Checkmark on shield
-                using var checkPen = new Pen(Color.White, 2.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-                g.DrawLine(checkPen, 26, 37, 32, 43);
-                g.DrawLine(checkPen, 32, 43, 42, 30);
-
-                // App name
-                using var brandFont = new Font("Segoe UI", 11, FontStyle.Bold);
-                using var brandBrush = new SolidBrush(Color.White);
-                g.DrawString("PC Plus Computing", brandFont, brandBrush, 56, 22);
-                using var subFont = new Font("Segoe UI", 7.5f);
-                using var subBrush = new SolidBrush(SidebarText);
-                g.DrawString("ENDPOINT PROTECTION", subFont, subBrush, 58, 44);
+                using var brandFont = new Font("Segoe UI", 12, FontStyle.Bold);
+                g.DrawString("PC Plus Computing", brandFont, Brushes.White, 16, 22);
             };
 
-            // Navigation items
+            // Navigation items (same menu as before)
             var navPanel = new Panel
             {
                 Dock = DockStyle.Fill,
                 BackColor = Color.Transparent,
-                Padding = new Padding(0, 10, 0, 0)
+                Padding = new Padding(0, 8, 0, 0),
+                AutoScroll = true
             };
 
-            int y = 0;
+            int y = 6;
             AddNavItem(navPanel, "dashboard", "Dashboard", "\u2302", ref y);
             AddNavItem(navPanel, "scanner", "Scanner", "\u2714", ref y);
             AddNavItem(navPanel, "protection", "Real-Time Protection", "\u2616", ref y);
@@ -195,30 +199,41 @@ namespace PCPlus.Tray.Forms
             AddNavItem(navPanel, "wifi", "WiFi Security", "\u2637", ref y);
             AddNavItem(navPanel, "dns", "DNS Protection", "\u2691", ref y);
             AddNavItem(navPanel, "policies", "Policy Engine", "\u2692", ref y);
-            y += 10; // spacer
+            y += 8; // spacer
             AddNavItem(navPanel, "support", "Support Center", "\u2709", ref y);
             AddNavItem(navPanel, "system", "System Info", "\u2699", ref y);
 
-            // Bottom status
+            // Bottom: V1.2.2 shield artwork + service status
+            var art = Theme.ThemeAssets.Get("SC/sidebar.jpg");
             var statusPanel = new Panel
             {
-                Dock = DockStyle.Bottom, Height = 55,
-                BackColor = Color.FromArgb(18, 22, 28)
+                Dock = DockStyle.Bottom,
+                Height = art != null ? 44 + Math.Min(200, (int)Math.Round(224.0 * art.Height / art.Width)) : 55,
+                BackColor = Color.Transparent
             };
             statusPanel.Paint += (s, e) =>
             {
                 var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+                if (art != null)
+                {
+                    int h = statusPanel.Height - 44;
+                    var dest = new Rectangle(0, 44, statusPanel.Width, h);
+                    g.DrawImage(art, dest, new Rectangle(0, Math.Max(0, art.Height - (int)(art.Width * (double)h / statusPanel.Width)), art.Width, (int)(art.Width * (double)h / statusPanel.Width)), GraphicsUnit.Pixel);
+                    using var fade = new LinearGradientBrush(new Rectangle(0, 43, statusPanel.Width, 40),
+                        Color.FromArgb(255, 6, 44, 80), Color.FromArgb(0, 6, 44, 80), LinearGradientMode.Vertical);
+                    g.FillRectangle(fade, 0, 44, statusPanel.Width, 39);
+                }
                 using var font = new Font("Segoe UI", 8);
                 using var brush = new SolidBrush(SidebarText);
-                var status = _ipc.IsConnected ? "Service: Connected"
-                    : "Protected (Local)";
-                var color = _ipc.IsConnected ? AccentGreen : AccentBlue;
+                var status = _ipc.IsConnected ? "Service: Connected" : "Protected (Local)";
+                var color = _ipc.IsConnected ? AccentGreen : Color.FromArgb(91, 192, 235);
                 using var dotBrush = new SolidBrush(color);
-                g.FillEllipse(dotBrush, 18, 18, 8, 8);
-                g.DrawString(status, font, brush, 32, 14);
-                var ver = typeof(MainForm).Assembly.GetName().Version?.ToString(3) ?? "4.3.0";
-                g.DrawString($"v{ver}", font, brush, 32, 32);
+                g.FillEllipse(dotBrush, 18, 9, 8, 8);
+                g.DrawString(status, font, brush, 32, 5);
+                g.DrawString($"v{Application.ProductVersion.Split('+')[0]}", font, brush, 32, 22);
             };
 
             _sidebar.Controls.Add(navPanel);
@@ -227,48 +242,65 @@ namespace PCPlus.Tray.Forms
             Controls.Add(_sidebar);
         }
 
+        private static readonly Dictionary<string, string> NavIcons = new()
+        {
+            ["dashboard"] = "dashboard", ["scanner"] = "scanner", ["protection"] = "protection", ["history"] = "history",
+            ["lockdown"] = "lockdown", ["advisor"] = "advisor", ["vulnerability"] = "vulnerability", ["wifi"] = "wifi",
+            ["dns"] = "dns", ["policies"] = "policies", ["support"] = "support", ["system"] = "system",
+        };
+
         private void AddNavItem(Panel parent, string id, string text, string icon, ref int y)
         {
             var btn = new Panel
             {
-                Location = new Point(0, y), Size = new Size(220, 42),
+                Location = new Point(0, y), Size = new Size(224, 46),
                 BackColor = Color.Transparent, Cursor = Cursors.Hand,
                 Tag = id
             };
+            var iconImg = Theme.ThemeAssets.Get("ICON/" + (NavIcons.TryGetValue(id, out var ic) ? ic : id) + ".png");
+            bool hover = false;
             btn.Paint += (s, e) =>
             {
                 var g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
                 var isActive = _currentView == (string)btn.Tag;
+                var r = new Rectangle(9, 2, btn.Width - 18, btn.Height - 4);
 
                 if (isActive)
                 {
-                    using var activeBrush = new SolidBrush(SidebarActive);
-                    using var activePath = RoundedRect(new Rectangle(8, 2, btn.Width - 16, btn.Height - 4), 8);
-                    g.FillPath(activeBrush, activePath);
-                    using var accentBrush = new SolidBrush(AccentTeal);
-                    g.FillRectangle(accentBrush, 0, 6, 3, btn.Height - 12);
+                    using var path = RoundedRect(r, 9);
+                    using var grad = new LinearGradientBrush(r, Color.FromArgb(27, 184, 233), Color.FromArgb(0, 96, 180), 25f);
+                    g.FillPath(grad, path);
+                    using var border = new Pen(Color.FromArgb(90, 205, 244));
+                    g.DrawPath(border, path);
+                }
+                else if (hover)
+                {
+                    using var path = RoundedRect(r, 9);
+                    using var hb = new SolidBrush(SidebarHover);
+                    g.FillPath(hb, path);
                 }
 
-                using var iconFont = new Font("Segoe UI Symbol", 12);
-                using var textFont = new Font("Segoe UI", 10, isActive ? FontStyle.Bold : FontStyle.Regular);
-                var textColor = isActive ? Color.White : SidebarText;
-                using var brush = new SolidBrush(textColor);
-                g.DrawString(icon, iconFont, brush, 22, 10);
-                g.DrawString(text, textFont, brush, 50, 10);
+                if (iconImg != null)
+                    g.DrawImage(iconImg, new Rectangle(22, (btn.Height - 22) / 2, 22, 22));
+                else
+                {
+                    using var iconFont = new Font("Segoe UI Symbol", 12);
+                    g.DrawString(icon, iconFont, Brushes.White, 22, 11);
+                }
+                using var textFont = new Font("Segoe UI Semibold", 10.5f, FontStyle.Regular);
+                TextRenderer.DrawText(g, text, textFont, new Rectangle(54, 0, btn.Width - 60, btn.Height),
+                    isActive ? Color.White : SidebarText, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
             };
-            btn.MouseEnter += (s, e) =>
-            {
-                if (_currentView != id)
-                    btn.BackColor = SidebarHover;
-            };
-            btn.MouseLeave += (s, e) => btn.BackColor = Color.Transparent;
+            btn.MouseEnter += (s, e) => { hover = true; btn.Invalidate(); };
+            btn.MouseLeave += (s, e) => { hover = false; btn.Invalidate(); };
             btn.Click += (s, e) => ShowView(id);
 
             _navButtons[id] = btn;
             parent.Controls.Add(btn);
-            y += 42;
+            y += 48;
         }
 
         /// <summary>Navigate to a specific view. Called externally by TrayContext.</summary>
@@ -286,7 +318,12 @@ namespace PCPlus.Tray.Forms
 
         private void ShowView(string viewId)
         {
+            if (viewId == "support" && OpenSupportCenter != null)
+            {
+                try { OpenSupportCenter(); return; } catch { }
+            }
             _currentView = viewId;
+            _headerBar?.Invalidate();
             // Refresh all nav buttons
             foreach (var btn in _navButtons.Values)
                 btn.Invalidate();
@@ -399,6 +436,7 @@ namespace PCPlus.Tray.Forms
 
         private void BuildContentArea()
         {
+            var main = new Panel { Dock = DockStyle.Fill, BackColor = ContentBg };
             _contentArea = new Panel
             {
                 Dock = DockStyle.Fill,
@@ -406,7 +444,69 @@ namespace PCPlus.Tray.Forms
                 Padding = new Padding(24),
                 AutoScroll = true
             };
-            Controls.Add(_contentArea);
+            _headerBar = new Panel { Dock = DockStyle.Top, Height = 100, BackColor = Color.FromArgb(6, 38, 75) };
+            _headerBar.Paint += PaintHeader;
+            _headerBar.Resize += (s, e) => _headerBar.Invalidate();
+            main.Controls.Add(_contentArea);
+            main.Controls.Add(_headerBar);
+            _contentArea.BringToFront();
+            Controls.Add(main);
+        }
+
+        /// <summary>V1.2.2 header band: navy-to-blue gradient, mountain artwork, page title, edition badge.</summary>
+        private void PaintHeader(object? sender, PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            var w = _headerBar.Width; var h = _headerBar.Height;
+            if (w <= 0 || h <= 0) return;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            using (var bg = new LinearGradientBrush(new Rectangle(0, 0, w, h), Color.FromArgb(6, 38, 75), Color.FromArgb(12, 128, 193), 0f))
+            {
+                var blend = new ColorBlend { Positions = new[] { 0f, 0.72f, 1f },
+                    Colors = new[] { Color.FromArgb(6, 38, 75), Color.FromArgb(7, 71, 127), Color.FromArgb(12, 128, 193) } };
+                bg.InterpolationColors = blend;
+                g.FillRectangle(bg, 0, 0, w, h);
+            }
+            var art = Theme.ThemeAssets.Get("SC/header.jpg");
+            if (art != null)
+            {
+                int ax = (int)(w * 0.44), aw = (int)(w * 0.37);
+                using var ia = new System.Drawing.Imaging.ImageAttributes();
+                ia.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix { Matrix33 = 0.9f });
+                double scale = Math.Max((double)aw / art.Width, (double)h / art.Height);
+                int sw = (int)(aw / scale), sh = (int)(h / scale);
+                g.DrawImage(art, new Rectangle(ax, 0, aw, h), (art.Width - sw) / 2, (art.Height - sh) / 2, sw, sh, GraphicsUnit.Pixel, ia);
+                using var fl = new LinearGradientBrush(new Rectangle(ax - 1, 0, aw / 3 + 2, h), Color.FromArgb(255, 6, 50, 96), Color.FromArgb(0, 6, 50, 96), 0f);
+                g.FillRectangle(fl, ax, 0, aw / 3, h);
+                using var fr = new LinearGradientBrush(new Rectangle(ax + aw * 3 / 4 - 1, 0, aw / 4 + 2, h), Color.FromArgb(0, 9, 100, 165), Color.FromArgb(255, 9, 100, 165), 0f);
+                g.FillRectangle(fr, ax + aw * 3 / 4, 0, aw - aw * 3 / 4, h);
+            }
+            using (var line = new Pen(Color.FromArgb(117, 199, 241), 2))
+                g.DrawLine(line, 0, h - 1, w, h - 1);
+
+            var (title, sub) = ViewTitles.TryGetValue(_currentView, out var t) ? t : ("PC Plus Computing", "");
+            using var tf = new Font("Segoe UI", 21f, FontStyle.Bold);
+            using var sf = new Font("Segoe UI", 10f);
+            TextRenderer.DrawText(g, title, tf, new Point(24, 18), Color.White);
+            TextRenderer.DrawText(g, sub, sf, new Point(27, 60), Color.FromArgb(226, 243, 255));
+
+            // Edition badge (licence set by PC Plus on the dashboard)
+            var tier = _serviceStatus?.License?.Tier ?? PCPlus.Core.Interfaces.LicenseTier.Free;
+            var badge = tier == PCPlus.Core.Interfaces.LicenseTier.Free ? "Free Edition \u00b7 Upgrade" : $"{tier} Edition \u00b7 Protected";
+            using var bf = new Font("Segoe UI Semibold", 10f);
+            var bs = TextRenderer.MeasureText(badge, bf);
+            var br = new Rectangle(w - bs.Width - 52, (h - 38) / 2, bs.Width + 30, 38);
+            using (var path = RoundedRect(br, 19))
+            {
+                using var fill = new SolidBrush(Color.FromArgb(8, 74, 131));
+                g.FillPath(fill, path);
+                using var pen = new Pen(Color.FromArgb(123, 199, 240));
+                g.DrawPath(pen, path);
+            }
+            TextRenderer.DrawText(g, badge, bf, br, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
 
         #endregion
@@ -4036,7 +4136,7 @@ namespace PCPlus.Tray.Forms
                     // Fetch service status
                     var statusResp = await Task.Run(() => _ipc.GetServiceStatusAsync());
                     if (statusResp.Success)
-                        _serviceStatus = statusResp.GetData<ServiceStatusReport>();
+                        _serviceStatus = statusResp.GetData<ServiceStatusReport>(); _headerBar?.Invalidate();
 
                     // Fetch alerts
                     var alertResp = await Task.Run(() => _ipc.GetRecentAlertsAsync(20));
@@ -4229,7 +4329,7 @@ namespace PCPlus.Tray.Forms
                 var g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 using var bgBrush = new SolidBrush(bgColor);
-                using var bgPath = RoundedRect(new Rectangle(0, 0, panel.Width - 1, panel.Height - 1), 10);
+                using var bgPath = RoundedRect(new Rectangle(0, 0, panel.Width - 1, panel.Height - 1), 13);
                 g.FillPath(bgBrush, bgPath);
                 using var pen = new Pen(borderColor);
                 g.DrawPath(pen, bgPath);
@@ -4251,14 +4351,14 @@ namespace PCPlus.Tray.Forms
                 // Multi-layer shadow for depth
                 for (int i = 3; i >= 1; i--)
                 {
-                    using var sBrush = new SolidBrush(Color.FromArgb(4 * i, 0, 0, 0));
-                    using var sPath = RoundedRect(new Rectangle(i, i + 1, card.Width - i * 2, card.Height - i * 2), 10);
+                    using var sBrush = new SolidBrush(Color.FromArgb(5 * i, 0, 107, 165));
+                    using var sPath = RoundedRect(new Rectangle(i, i + 1, card.Width - i * 2, card.Height - i * 2), 13);
                     g.FillPath(sBrush, sPath);
                 }
                 using var bgBrush = new SolidBrush(CardBg);
-                using var bgPath = RoundedRect(new Rectangle(0, 0, card.Width - 1, card.Height - 1), 10);
+                using var bgPath = RoundedRect(new Rectangle(0, 0, card.Width - 1, card.Height - 1), 13);
                 g.FillPath(bgBrush, bgPath);
-                using var pen = new Pen(Color.FromArgb(210, 218, 228));
+                using var pen = new Pen(CardBorder);
                 g.DrawPath(pen, bgPath);
             };
             return card;

@@ -1,0 +1,72 @@
+name: UI screenshots (Windows)
+
+# Manual only. Builds service + tray, runs them on a clean Windows runner and captures every page,
+# in Free and Premium, so the design can be checked on real Windows before a release.
+on:
+  workflow_dispatch:
+
+jobs:
+  screens:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish service and tray
+        run: |
+          dotnet publish src/PCPlus.Service/PCPlus.Service.csproj -c Release -r win-x64 --self-contained true -o out/Service
+          dotnet publish src/PCPlus.Tray/PCPlus.Tray.csproj -c Release -r win-x64 --self-contained true -o out/Tray
+
+      - name: Capture pages
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1600 -Height 1000 -Force -ErrorAction Stop } catch { Write-Host "resolution unchanged: $_" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          New-Item -ItemType Directory -Force -Path shots | Out-Null
+          $cfgDir = "$env:ProgramData\PCPlusEndpoint"; New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
+
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("shots\$name.png", [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
+          }
+          function StartService($tier) {
+            Get-Process PCPlusService -ErrorAction SilentlyContinue | Stop-Process -Force
+            $cfg = @{ autoUpdateInstall = "false"; autoUpdateIntervalHours = "999"; activeTier = $tier; dashboardTier = $tier; customerName = "PC Plus Test" }
+            $cfg | ConvertTo-Json | Set-Content "$cfgDir\config.json"
+            Start-Process -FilePath "out\Service\PCPlusService.exe" -WorkingDirectory "out\Service" -WindowStyle Hidden
+            Start-Sleep -Seconds 25
+          }
+          function Page($arg, $page, $name, $wait = 24) {
+            Get-Process PCPlusTray -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep -Seconds 2
+            Start-Process -FilePath "out\Tray\PCPlusTray.exe" -ArgumentList $arg, $page -WorkingDirectory "out\Tray"
+            Start-Sleep -Seconds $wait
+            Shot $name
+          }
+
+          StartService "Free"
+          foreach ($v in "dashboard","scanner","protection","history","lockdown","advisor","vulnerability","wifi","dns","policies","system") {
+            Page "--show" $v "free-$v"
+          }
+          Page "--support" "home" "free-support-home" 30
+          Page "--support" "device" "free-support-device" 30
+          Page "--support" "flyout" "free-quickmenu" 30
+
+          StartService "Premium"
+          Page "--show" "dashboard" "premium-dashboard" 30
+          Page "--show" "protection" "premium-protection"
+          Page "--support" "device" "premium-support-device" 32
+
+          Get-Process PCPlusTray, PCPlusService -ErrorAction SilentlyContinue | Stop-Process -Force
+          Get-ChildItem "$env:LOCALAPPDATA\Temp\pcplus-supportcenter.log" -ErrorAction SilentlyContinue | Copy-Item -Destination shots\
+          Get-ChildItem "$env:ProgramData\PCPlusEndpoint\Logs" -ErrorAction SilentlyContinue -Recurse | Select-Object -First 5 | Copy-Item -Destination shots\ -ErrorAction SilentlyContinue
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-screens
+          path: shots/

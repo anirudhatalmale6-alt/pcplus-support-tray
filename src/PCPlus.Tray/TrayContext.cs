@@ -70,6 +70,23 @@ namespace PCPlus.Tray
                     ShowSupportCenter("flyout");
             };
 
+            // Optional start-up page (used by support staff and the build's screenshot test):
+            //   PCPlusTray.exe --show <view>      opens the main window on that page (dashboard, scanner, ...)
+            //   PCPlusTray.exe --support <page>   opens the Support Center (home, device, ticket, remote, help, alerts, flyout)
+            var cmd = Environment.GetCommandLineArgs();
+            int si = Array.FindIndex(cmd, a => a == "--show" || a == "--support");
+            if (si >= 0 && si + 1 < cmd.Length)
+            {
+                var which = cmd[si]; var target = cmd[si + 1];
+                var startTimer = new System.Windows.Forms.Timer { Interval = 9000 };
+                startTimer.Tick += (s, e) =>
+                {
+                    startTimer.Stop(); startTimer.Dispose();
+                    if (which == "--show") ShowMainForm(target); else ShowSupportCenter(target);
+                };
+                startTimer.Start();
+            }
+
             // Initial connection after brief delay (service may still be starting)
             _ = Task.Delay(5000).ContinueWith(async _ =>
             {
@@ -727,6 +744,8 @@ namespace PCPlus.Tray
                 return;
             }
             _mainForm = new MainForm(_ipc);
+            _webViewOk ??= SupportCenter.SupportCenterAssets.WebViewAvailable();
+            if (_webViewOk == true) _mainForm.OpenSupportCenter = () => ShowSupportCenter("home");
             _mainForm.Show();
             _mainForm.Activate();
             if (view != "dashboard")
