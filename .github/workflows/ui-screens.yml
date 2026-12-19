@@ -4,6 +4,8 @@ name: UI screenshots (Windows)
 # in Free and Premium, so the design can be checked on real Windows before a release.
 on:
   workflow_dispatch:
+  push:
+    branches: [v528-design]
 
 jobs:
   screens:
