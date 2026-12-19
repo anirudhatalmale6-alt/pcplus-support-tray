@@ -693,6 +693,17 @@ namespace PCPlus.Tray
             }
         }
 
+        private static void LogTray(string msg)
+        {
+            try
+            {
+                var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PCPlusComputing");
+                Directory.CreateDirectory(dir);
+                File.AppendAllText(Path.Combine(dir, "tray.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {msg}{Environment.NewLine}");
+            }
+            catch { }
+        }
+
         /// <summary>Edition shown in the Support Center: comes from the PC Plus service (dashboard-controlled licence).</summary>
         private async Task<object?> GetEditionAsync()
         {
@@ -702,15 +713,23 @@ namespace PCPlus.Tray
             {
                 if (_ipc.IsConnected)
                 {
-                    var st = await Task.Run(async () => await _ipc.GetServiceStatusAsync());
-                    var rep = st.Success ? st.GetData<ServiceStatusReport>() : null;
-                    if (rep != null)
+                    var lic = await Task.Run(async () => await _ipc.GetLicenseInfoAsync());
+                    var li = lic.Success ? lic.GetData<LicenseInfo>() : null;
+                    if (li != null) { connected = true; tier = li.Tier.ToString(); }
+                    else LogTray("GetLicenseInfo failed: " + lic.Message);
+                    try
                     {
-                        connected = true;
-                        tier = (rep.License?.Tier ?? LicenseTier.Free).ToString();
-                        modules = rep.Modules.Count(m => m.IsRunning);
-                        if (!string.IsNullOrEmpty(rep.Version)) version = rep.Version;
+                        var st = await Task.Run(async () => await _ipc.GetServiceStatusAsync());
+                        var rep = st.Success ? st.GetData<ServiceStatusReport>() : null;
+                        if (rep != null)
+                        {
+                            connected = true;
+                            modules = rep.Modules.Count(m => m.IsRunning);
+                            if (!string.IsNullOrEmpty(rep.Version)) version = rep.Version;
+                        }
+                        else LogTray("GetServiceStatus failed: " + st.Message);
                     }
+                    catch (Exception ex) { LogTray("GetServiceStatus error: " + ex.Message); }
                     if (tier != "Free")
                     {
                         var sec = await Task.Run(async () => await _ipc.GetSecurityScoreAsync());

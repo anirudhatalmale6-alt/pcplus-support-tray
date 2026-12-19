@@ -72,6 +72,7 @@ jobs:
           Get-ChildItem "$env:LOCALAPPDATA\Temp\pcplus-supportcenter.log" -ErrorAction SilentlyContinue | Copy-Item -Destination shots\
           Copy-Item "$env:ProgramData\PCPlusEndpoint\Logs\*" -Destination shots\ -Recurse -ErrorAction SilentlyContinue
           Copy-Item "$env:ProgramData\PCPlusEndpoint\config.json" -Destination shots\ -ErrorAction SilentlyContinue
+          Copy-Item "$env:LOCALAPPDATA\PCPlusComputing\tray.log" -Destination shots\ -ErrorAction SilentlyContinue
 
       - uses: actions/upload-artifact@v4
         if: always()

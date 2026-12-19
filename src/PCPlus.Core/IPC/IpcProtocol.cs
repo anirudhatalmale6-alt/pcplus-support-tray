@@ -12,6 +12,8 @@ namespace PCPlus.Core.IPC
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            // Module metrics can be NaN/Infinity (e.g. no sensor) - must not break the whole status reply
+            NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
             WriteIndented = false
         };
 

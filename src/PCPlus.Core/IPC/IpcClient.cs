@@ -239,6 +239,9 @@ namespace PCPlus.Core.IPC
         public Task<IpcResponse> PingAsync() =>
             SendRequestAsync(new IpcRequest { Type = IpcRequestType.Ping }, 3000);
 
+        public Task<IpcResponse> GetLicenseInfoAsync() =>
+            SendRequestAsync(new IpcRequest { Type = IpcRequestType.GetLicenseInfo });
+
         public Task<IpcResponse> GetServiceStatusAsync() =>
             SendRequestAsync(new IpcRequest { Type = IpcRequestType.GetServiceStatus });
 

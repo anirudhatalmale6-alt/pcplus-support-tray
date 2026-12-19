@@ -77,6 +77,7 @@ namespace PCPlus.Tray.Forms
         private string _currentView = "dashboard";
         /// <summary>Set by the tray: "Support Center" in the menu opens the V1.2.2 support pages.</summary>
         public Action? OpenSupportCenter { get; set; }
+        private PCPlus.Core.Interfaces.LicenseTier _tier = PCPlus.Core.Interfaces.LicenseTier.Free;
         private static readonly Dictionary<string, (string Title, string Sub)> ViewTitles = new()
         {
             ["dashboard"] = ("Dashboard", "Your computer's health and protection at a glance"),
@@ -507,7 +508,7 @@ namespace PCPlus.Tray.Forms
             TextRenderer.DrawText(g, sub, sf, new Point(27, 60), Color.FromArgb(226, 243, 255));
 
             // Edition badge (licence set by PC Plus on the dashboard)
-            var tier = _serviceStatus?.License?.Tier ?? PCPlus.Core.Interfaces.LicenseTier.Free;
+            var tier = _tier;
             var badge = tier == PCPlus.Core.Interfaces.LicenseTier.Free ? "Free Edition \u00b7 Upgrade" : $"{tier} Edition \u00b7 Protected";
             using var bf = new Font("Segoe UI Semibold", 10f);
             var bs = TextRenderer.MeasureText(badge, bf);
@@ -4149,7 +4150,16 @@ namespace PCPlus.Tray.Forms
                     // Fetch service status
                     var statusResp = await Task.Run(() => _ipc.GetServiceStatusAsync());
                     if (statusResp.Success)
-                        _serviceStatus = statusResp.GetData<ServiceStatusReport>(); _headerBar?.Invalidate();
+                        _serviceStatus = statusResp.GetData<ServiceStatusReport>();
+                    try
+                    {
+                        var licResp = await Task.Run(() => _ipc.GetLicenseInfoAsync());
+                        var li = licResp.Success ? licResp.GetData<LicenseInfo>() : null;
+                        if (li != null) _tier = li.Tier;
+                        else if (_serviceStatus?.License != null) _tier = _serviceStatus.License.Tier;
+                    }
+                    catch { }
+                    _headerBar?.Invalidate();
 
                     // Fetch alerts
                     var alertResp = await Task.Run(() => _ipc.GetRecentAlertsAsync(20));
