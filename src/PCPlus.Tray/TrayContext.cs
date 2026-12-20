@@ -703,10 +703,10 @@ namespace PCPlus.Tray
             var version = Application.ProductVersion.Split('+')[0];
             try
             {
-                if (_ipc.IsConnected)
+                if (true) // SendRequestAsync connects by itself; retries below cover a tray that is still connecting
                 {
                     var lic = await Task.Run(async () => await _ipc.GetLicenseInfoAsync());
-                    if (!lic.Success) { await Task.Delay(2500); lic = await Task.Run(async () => await _ipc.GetLicenseInfoAsync()); }
+                    for (int i = 0; i < 4 && !lic.Success; i++) { await Task.Delay(3000); lic = await Task.Run(async () => await _ipc.GetLicenseInfoAsync()); }
                     var li = lic.Success ? lic.GetData<LicenseInfo>() : null;
                     if (li != null) { connected = true; tier = li.Tier.ToString(); }
                     else LogTray("GetLicenseInfo failed: " + lic.Message);

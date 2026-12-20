@@ -67,9 +67,9 @@ jobs:
           Page "--support" "flyout" "free-quickmenu" 30
 
           StartService "Premium"
-          Page "--show" "dashboard" "premium-dashboard" 30
-          Page "--show" "protection" "premium-protection"
-          Page "--support" "device" "premium-support-device" 32
+          Page "--show" "dashboard" "premium-dashboard" 60
+          Page "--show" "protection" "premium-protection" 50
+          Page "--support" "device" "premium-support-device" 60
 
           Get-Process PCPlusTray -ErrorAction SilentlyContinue | Stop-Process -Force
           sc.exe stop PCPlusEndpoint | Out-Null
