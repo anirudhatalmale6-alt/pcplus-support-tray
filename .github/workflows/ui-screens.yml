@@ -63,6 +63,7 @@ jobs:
           foreach ($v in "support","scanner","protection","history","lockdown","advisor","vulnerability","wifi","dns","policies","system") {
             Page "--show" $v "free-$v"
           }
+          Page "--support" "menu" "free-rightmenu" 20
           Page "--support" "home" "free-support-home" 30
           Page "--support" "device" "free-support-device" 30
           Page "--support" "flyout" "free-quickmenu" 30

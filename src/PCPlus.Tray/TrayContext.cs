@@ -95,7 +95,9 @@ namespace PCPlus.Tray
                 startTimer.Tick += (s, e) =>
                 {
                     startTimer.Stop(); startTimer.Dispose();
-                    if (which == "--show") ShowMainForm(target); else if (target == "flyout") ShowQuickMenu(); else ShowSupportCenter(target);
+                    if (which == "--show") ShowMainForm(target); else if (target == "flyout") ShowQuickMenu();
+                    else if (target == "menu") { var a = Screen.PrimaryScreen!.WorkingArea; _trayIcon.ContextMenuStrip?.Show(new Point(a.Right - 300, a.Bottom - 10), ToolStripDropDownDirection.AboveLeft); }
+                    else ShowSupportCenter(target);
                 };
                 startTimer.Start();
             }
