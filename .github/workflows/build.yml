@@ -158,7 +158,16 @@ jobs:
           xcopy browser-extension package\browser-extension\ /E /I /Y
 
       - name: Create endpoint package (Service + Tray + Extension + Installer)
-        run: Compress-Archive -Path package\Service, package\Tray, package\browser-extension, package\Install-PCPlusEndpoint.ps1 -DestinationPath package\PCPlusEndpoint-Installer.zip
+        # Service files at the ZIP root + Tray\ folder: works with BOTH the old updater (<=5.27, which
+        # copies into ...\Service\) and the fixed one (5.28+), and with Install-PCPlusEndpoint.ps1.
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path pkgroot | Out-Null
+          Copy-Item package\Service\* pkgroot\ -Recurse -Force
+          Copy-Item package\Tray pkgroot\Tray -Recurse -Force
+          Copy-Item package\browser-extension pkgroot\browser-extension -Recurse -Force
+          Copy-Item package\Install-PCPlusEndpoint.ps1 pkgroot\ -Force
+          Compress-Archive -Path pkgroot\* -DestinationPath package\PCPlusEndpoint-Installer.zip
 
       - name: Create dashboard package
         run: Compress-Archive -Path package\Dashboard\* -DestinationPath package\PCPlusDashboard.zip

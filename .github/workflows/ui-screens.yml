@@ -24,6 +24,7 @@ jobs:
 
       - name: Capture pages
         shell: pwsh
+        timeout-minutes: 25
         run: |
           try { Set-DisplayResolution -Width 1600 -Height 1000 -Force -ErrorAction Stop } catch { Write-Host "resolution unchanged: $_" }
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing

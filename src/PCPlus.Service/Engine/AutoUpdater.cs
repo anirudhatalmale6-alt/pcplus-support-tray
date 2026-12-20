@@ -61,19 +61,34 @@ namespace PCPlus.Service.Engine
                 http.DefaultRequestHeaders.Add("User-Agent", "PCPlus-Endpoint-Protection");
                 http.Timeout = TimeSpan.FromSeconds(15);
 
-                // Check GitHub releases API
-                var response = await http.GetAsync(
-                    $"https://api.github.com/repos/{GITHUB_REPO}/releases/latest");
+                // Check GitHub releases API. Channel "beta" (config updateChannel) also takes pre-releases,
+                // so a new version can be proven on PC Plus's own PCs before it becomes the public release.
+                var beta = string.Equals(_config.GetValue("updateChannel"), "beta", StringComparison.OrdinalIgnoreCase);
+                var response = await http.GetAsync(beta
+                    ? $"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=5"
+                    : $"https://api.github.com/repos/{GITHUB_REPO}/releases/latest");
 
                 if (!response.IsSuccessStatusCode)
                 {
                     UpdateStatus = "check_failed";
                     _engine.Log(LogLevel.Warning, "auto-updater",
                         $"Update check failed: {response.StatusCode}");
+                    UpdateLog($"check failed: GitHub answered {(int)response.StatusCode}");
                     return;
                 }
 
-                var release = await response.Content.ReadFromJsonAsync<JsonElement>();
+                var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+                var release = body;
+                if (beta)
+                {
+                    var found = false;
+                    foreach (var r in body.EnumerateArray())
+                    {
+                        if (r.TryGetProperty("draft", out var d) && d.GetBoolean()) continue;
+                        release = r; found = true; break;
+                    }
+                    if (!found) { UpdateStatus = "up_to_date"; return; }
+                }
                 var tagName = release.GetProperty("tag_name").GetString() ?? "";
                 var latestVer = tagName.TrimStart('v');
                 LatestVersion = latestVer;
@@ -89,6 +104,16 @@ namespace PCPlus.Service.Engine
                     var autoInstall = autoInstallSetting == null || autoInstallSetting.ToLower() != "false";
                     if (autoInstall)
                     {
+                        // Loop guard: never retry the same version more than 3 times
+                        var attempts = CountAttempt(tagName, false);
+                        if (attempts >= 3)
+                        {
+                            UpdateStatus = "gave_up";
+                            UpdateLog($"check: v{CurrentVersion} -> {tagName} available, skipped (already tried {attempts} times)");
+                            return;
+                        }
+                        CountAttempt(tagName, true);
+                        UpdateLog($"check: v{CurrentVersion} -> {tagName} available, installing (attempt {attempts + 1})");
                         await DownloadAndInstallAsync(release);
                     }
                     else
@@ -102,13 +127,53 @@ namespace PCPlus.Service.Engine
                 {
                     UpdateAvailable = false;
                     UpdateStatus = "up_to_date";
+                    if ((DateTime.UtcNow - _lastOkLog).TotalHours >= 24)
+                    {
+                        _lastOkLog = DateTime.UtcNow;
+                        UpdateLog($"check: v{CurrentVersion} is up to date (latest {tagName})");
+                    }
                 }
             }
             catch (Exception ex)
             {
                 UpdateStatus = "check_failed";
                 _engine.Log(LogLevel.Warning, "auto-updater", $"Update check error: {ex.Message}");
+                UpdateLog($"check failed: {ex.Message}");
             }
+        }
+
+        private DateTime _lastOkLog = DateTime.MinValue;
+        private static readonly string UpdateLogDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PCPlusEndpoint", "Logs");
+
+        /// <summary>One line per decision in Logs\updates.log, so update behaviour is visible on every PC.</summary>
+        private static void UpdateLog(string msg)
+        {
+            try
+            {
+                Directory.CreateDirectory(UpdateLogDir);
+                File.AppendAllText(Path.Combine(UpdateLogDir, "updates.log"), $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {msg}{Environment.NewLine}");
+            }
+            catch { }
+        }
+
+        /// <summary>How many install attempts were made for a version (and optionally record one more).</summary>
+        private static int CountAttempt(string tag, bool add)
+        {
+            var file = Path.Combine(UpdateLogDir, "update-attempts.json");
+            try
+            {
+                var map = File.Exists(file) ? JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(file)) ?? new() : new();
+                map.TryGetValue(tag, out var n);
+                if (add)
+                {
+                    map[tag] = n + 1;
+                    Directory.CreateDirectory(UpdateLogDir);
+                    File.WriteAllText(file, JsonSerializer.Serialize(map));
+                }
+                return n;
+            }
+            catch { return 0; }
         }
 
         private async Task DownloadAndInstallAsync(JsonElement release)
@@ -170,84 +235,83 @@ namespace PCPlus.Service.Engine
                 // 2. Copy new files over old ones
                 // 3. Start the service
                 // Detect actual install path from the running executable's location
-                var installDir = Path.GetDirectoryName(Environment.ProcessPath)
+                // Install root = the folder that holds Service\ and Tray\ (the service runs from ...\Service).
+                // Versions up to 5.27 used the Service folder itself as the root, so updates landed one
+                // folder too deep and silently never took effect. Fixed here.
+                var serviceDir = Path.GetDirectoryName(Environment.ProcessPath)
                     ?? Path.GetDirectoryName(typeof(AutoUpdater).Assembly.Location)
-                    ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PCPlus");
+                    ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PC Plus", "Endpoint Protection", "Service");
+                var installRoot = string.Equals(Path.GetFileName(serviceDir), "Service", StringComparison.OrdinalIgnoreCase)
+                    ? (Path.GetDirectoryName(serviceDir) ?? serviceDir) : serviceDir;
+                var newVer = tagName.TrimStart('v');
                 var scriptPath = Path.Combine(tempDir, "apply-update.ps1");
+                var logDirPs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PCPlusEndpoint", "Logs");
 
                 var updateScript = $@"
-# PC Plus Auto-Update Script
+# PC Plus Auto-Update Script (5.28+: correct folders + version check + rollback)
 Start-Sleep -Seconds 3
 $ErrorActionPreference = 'Stop'
+$root = '{installRoot}'
+$sourceDir = '{stagingDir}'
+$backupDir = Join-Path $root 'backup-{CurrentVersion}'
+$logDir = '{logDirPs}'
+if (-not (Test-Path $logDir)) {{ New-Item -Path $logDir -ItemType Directory -Force | Out-Null }}
+function Log($m) {{ Add-Content -Path (Join-Path $logDir 'updates.log') -Value ""[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $m"" }}
+
+function Dest($file) {{
+    $rel = $file.FullName.Substring($sourceDir.Length + 1)
+    if ($rel -like 'Service\*') {{ return Join-Path (Join-Path $root 'Service') $rel.Substring(8) }}
+    if ($rel -like 'Tray\*') {{ return Join-Path (Join-Path $root 'Tray') $rel.Substring(5) }}
+    if ($rel -notlike '*\*' -and @('.exe','.dll','.pdb','.json') -contains $file.Extension.ToLower()) {{ return Join-Path (Join-Path $root 'Service') $rel }}
+    return Join-Path $root $rel
+}}
 
 try {{
-    # Kill tray app if running
     Get-Process -Name 'PCPlusTray' -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Seconds 1
-
-    # Stop service
     Stop-Service -Name 'PCPlusEndpoint' -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
 
-    # Backup current version (preserve subdirectory structure)
-    $backupDir = '{installDir}\backup-{CurrentVersion}'
-    if (-not (Test-Path $backupDir)) {{ New-Item -Path $backupDir -ItemType Directory -Force | Out-Null }}
-    Get-ChildItem -Path '{installDir}' -Recurse -File -Include *.exe,*.dll,*.pdb | Where-Object {{ $_.FullName -notlike '*backup*' }} | ForEach-Object {{
-        $rel = $_.FullName.Substring('{installDir}'.Length)
-        $dest = Join-Path $backupDir $rel
-        $destDir = Split-Path $dest -Parent
-        if (-not (Test-Path $destDir)) {{ New-Item -Path $destDir -ItemType Directory -Force | Out-Null }}
-        Copy-Item -Path $_.FullName -Destination $dest -Force
+    # Backup current program files (Service + Tray only), keep just this one backup
+    Get-ChildItem -Path $root -Directory -Filter 'backup-*' -ErrorAction SilentlyContinue | Where-Object {{ $_.FullName -ne $backupDir }} | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    foreach ($sub in 'Service','Tray') {{
+        $src = Join-Path $root $sub
+        if (Test-Path $src) {{
+            Get-ChildItem -Path $src -File -ErrorAction SilentlyContinue | ForEach-Object {{
+                $d = Join-Path (Join-Path $backupDir $sub) $_.Name
+                New-Item -Path (Split-Path $d -Parent) -ItemType Directory -Force | Out-Null
+                Copy-Item -Path $_.FullName -Destination $d -Force
+            }}
+        }}
     }}
 
-    # Copy new files
-    $sourceDir = '{stagingDir}'
-    $sourceFiles = Get-ChildItem -Path $sourceDir -Recurse -File
-    foreach ($file in $sourceFiles) {{
-        $relativePath = $file.FullName.Substring($sourceDir.Length + 1)
-        $destPath = Join-Path '{installDir}' $relativePath
+    # Copy new files into the right folders
+    foreach ($file in (Get-ChildItem -Path $sourceDir -Recurse -File)) {{
+        $destPath = Dest $file
         $destDir = Split-Path $destPath -Parent
         if (-not (Test-Path $destDir)) {{ New-Item -Path $destDir -ItemType Directory -Force | Out-Null }}
         Copy-Item -Path $file.FullName -Destination $destPath -Force
     }}
 
-    # Verify key files exist after copy (check both flat and subdirectory layouts)
-    $trayFound = (Test-Path '{installDir}\PCPlusTray.exe') -or (Test-Path '{installDir}\Tray\PCPlusTray.exe')
-    $svcFound = (Test-Path '{installDir}\PCPlusService.exe') -or (Test-Path '{installDir}\Service\PCPlusService.exe')
-    if (-not $trayFound -and -not $svcFound) {{
-        throw 'Update files not found after copy - rolling back'
-    }}
+    # Verify the new version is really in place
+    $svcExe = Join-Path $root 'Service\PCPlusService.exe'
+    $ver = (Get-Item $svcExe).VersionInfo.ProductVersion
+    if (-not $ver -or -not $ver.StartsWith('{newVer}')) {{ throw ""service file is v$ver after copy, expected {newVer}"" }}
 
-    # Start service
     Start-Service -Name 'PCPlusEndpoint' -ErrorAction SilentlyContinue
-
-    # Restart tray app for logged-in user (check both flat and subdirectory layouts)
-    $trayExe = if (Test-Path '{installDir}\Tray\PCPlusTray.exe') {{ '{installDir}\Tray\PCPlusTray.exe' }} elseif (Test-Path '{installDir}\PCPlusTray.exe') {{ '{installDir}\PCPlusTray.exe' }} else {{ $null }}
-    if ($trayExe) {{
-        Start-Process -FilePath $trayExe -ErrorAction SilentlyContinue
-    }}
-
-    # Log success
-    $logDir = '{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PCPlusEndpoint", "Logs")}'
-    if (-not (Test-Path $logDir)) {{ New-Item -Path $logDir -ItemType Directory -Force | Out-Null }}
-    Add-Content -Path ""$logDir\updates.log"" -Value ""[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] Updated from v{CurrentVersion} to {tagName} - SUCCESS""
+    Log 'Updated from v{CurrentVersion} to {tagName} - SUCCESS (verified)'
 }} catch {{
-    # Rollback from backup
-    $backupDir = '{installDir}\backup-{CurrentVersion}'
     if (Test-Path $backupDir) {{
-        Copy-Item -Path ""$backupDir\*"" -Destination '{installDir}' -Force -ErrorAction SilentlyContinue
+        foreach ($sub in 'Service','Tray') {{
+            $b = Join-Path $backupDir $sub
+            if (Test-Path $b) {{ Copy-Item -Path ""$b\*"" -Destination (Join-Path $root $sub) -Force -ErrorAction SilentlyContinue }}
+        }}
     }}
     Start-Service -Name 'PCPlusEndpoint' -ErrorAction SilentlyContinue
-    $trayExe = if (Test-Path '{installDir}\Tray\PCPlusTray.exe') {{ '{installDir}\Tray\PCPlusTray.exe' }} elseif (Test-Path '{installDir}\PCPlusTray.exe') {{ '{installDir}\PCPlusTray.exe' }} else {{ $null }}
-    if ($trayExe) {{ Start-Process -FilePath $trayExe -ErrorAction SilentlyContinue }}
-
-    $logDir = '{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PCPlusEndpoint", "Logs")}'
-    if (-not (Test-Path $logDir)) {{ New-Item -Path $logDir -ItemType Directory -Force | Out-Null }}
-    Add-Content -Path ""$logDir\updates.log"" -Value ""[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] Update to {tagName} FAILED - rolled back: $_""
+    Log ""Update to {tagName} FAILED - rolled back: $_""
 }} finally {{
-    # Cleanup
     Remove-Item -Path '{zipPath}' -Force -ErrorAction SilentlyContinue
-    Remove-Item -Path '{stagingDir}' -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -Path $sourceDir -Recurse -Force -ErrorAction SilentlyContinue
 }}
 ";
 

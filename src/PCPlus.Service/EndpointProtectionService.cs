@@ -49,6 +49,9 @@ namespace PCPlus.Service
         {
             _logger.LogInformation("PC Plus Endpoint Protection Service starting...");
 
+            // Put a tray left in the wrong folder by older updaters back in place (no-op on clean installs)
+            InstallLayoutRepair.Run(msg => _logger.LogWarning("{Msg}", msg));
+
             // Safety net: fix DNS left on 127.0.0.1 by the old local DNS filter (no-op on healthy PCs)
             DnsRepair.Run(msg => _logger.LogWarning("{Msg}", msg));
 
