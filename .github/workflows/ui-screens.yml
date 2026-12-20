@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [v528-design]
+    paths-ignore: ['.github/workflows/update-diag.yml']
 
 jobs:
   screens:
@@ -27,6 +28,8 @@ jobs:
           try { Set-DisplayResolution -Width 1600 -Height 1000 -Force -ErrorAction Stop } catch { Write-Host "resolution unchanged: $_" }
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           New-Item -ItemType Directory -Force -Path shots | Out-Null
+          # Keep the test machine off the PC Plus dashboard
+          Add-Content "$env:windir\System32\drivers\etc\hosts" "`n127.0.0.1 dashboard.pcpluscomputing.com"
           $cfgDir = "$env:ProgramData\PCPlusEndpoint"; New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
 
           function Shot($name) {

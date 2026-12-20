@@ -1,0 +1,48 @@
+name: Update diagnosis (Windows)
+
+# Manual/test-branch only. Installs a released version exactly like a customer PC and captures
+# what its auto-updater does, so update problems can be seen instead of guessed.
+on:
+  workflow_dispatch:
+  push:
+    branches: [v528-design]
+    paths: ['.github/workflows/update-diag.yml']
+
+jobs:
+  diag:
+    runs-on: windows-latest
+    steps:
+      - name: Install v5.24.0 like a customer PC and watch the updater
+        shell: pwsh
+        run: |
+          # Keep the test machine off the PC Plus dashboard
+          Add-Content "$env:windir\System32\drivers\etc\hosts" "`n127.0.0.1 dashboard.pcpluscomputing.com"
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          $rel = Invoke-RestMethod -Headers @{ 'User-Agent' = 'diag' } https://api.github.com/repos/anirudhatalmale6-alt/pcplus-support-tray/releases/tags/v5.24.0
+          $zip = ($rel.assets | Where-Object { $_.name -like '*Endpoint*Installer*.zip' }).browser_download_url
+          Invoke-WebRequest $zip -OutFile old.zip
+          $root = "$env:ProgramFiles\PC Plus\Endpoint Protection"
+          New-Item -ItemType Directory -Force -Path "$root\Service","$root\Tray","$env:ProgramData\PCPlusEndpoint\Logs" | Out-Null
+          Expand-Archive old.zip -DestinationPath x -Force
+          Get-ChildItem x -Recurse -File | Select-Object -First 20 | ForEach-Object { $_.FullName.Substring((Resolve-Path x).Path.Length) } | Out-File out\package-5.24.txt
+          $svc = Get-ChildItem x -Recurse -Filter PCPlusService.exe | Select-Object -First 1
+          Copy-Item "$($svc.DirectoryName)\*" "$root\Service" -Recurse -Force
+          @{ autoUpdateIntervalHours = "6" } | ConvertTo-Json | Set-Content "$env:ProgramData\PCPlusEndpoint\config.json"
+          sc.exe create PCPlusEndpoint binPath= "`"$root\Service\PCPlusService.exe`"" start= demand | Out-Null
+          sc.exe start PCPlusEndpoint | Out-Null
+          Start-Sleep -Seconds 240
+          Get-Content "$env:ProgramData\PCPlusEndpoint\Logs\updates.log" -ErrorAction SilentlyContinue | Out-File out\updates.log
+          Get-ChildItem "$env:windir\Temp\pcplus-update","$env:TEMP\pcplus-update" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 30 | ForEach-Object { "$($_.FullName) $($_.Length)" } | Out-File out\temp-update.txt
+          Get-ChildItem $root -Recurse -Include PCPlusService.exe,PCPlusTray.exe | ForEach-Object { "$($_.FullName) v$($_.VersionInfo.ProductVersion)" } | Out-File out\exes-after.txt
+          Get-WinEvent -LogName Application -MaxEvents 300 -ErrorAction SilentlyContinue | Where-Object { $_.ProviderName -match 'PCPlus|\.NET Runtime|Application Error' } | ForEach-Object { "$($_.TimeCreated) $($_.ProviderName) $($_.Message)" } | Out-File out\events.txt
+          Copy-Item "$env:ProgramData\PCPlusEndpoint\Logs\*" out\ -Recurse -ErrorAction SilentlyContinue
+          sc.exe stop PCPlusEndpoint | Out-Null
+          # Same binary in console mode for 150s: the host logs every updater step to stdout
+          $p = Start-Process "$root\Service\PCPlusService.exe" -RedirectStandardOutput out\console.out.txt -RedirectStandardError out\console.err.txt -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 150
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-diag
+          path: out/
