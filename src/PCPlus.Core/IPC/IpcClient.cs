@@ -34,9 +34,11 @@ namespace PCPlus.Core.IPC
         public event Action<bool>? OnConnectionChanged;
         public bool IsConnected => _pipe?.IsConnected ?? false;
 
-        private static readonly string _logPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-            "PCPlusEndpoint", "Logs", "ipc_debug.log");
+        // The tray runs as the user and usually cannot write to ProgramData\PCPlusEndpoint\Logs (created by
+        // the service), so user processes log to %LocalAppData%\PCPlusComputing\ipc_tray.log instead.
+        private static readonly string _logPath = string.Equals(Environment.UserName, "SYSTEM", StringComparison.OrdinalIgnoreCase)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PCPlusEndpoint", "Logs", "ipc_debug.log")
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PCPlusComputing", "ipc_tray.log");
 
         private static void Log(string msg)
         {
