@@ -51,7 +51,7 @@ jobs:
           Get-ChildItem $root -Recurse -Include PCPlusService.exe,PCPlusTray.exe | ForEach-Object { "  $($_.FullName.Substring($root.Length)) v$($_.VersionInfo.ProductVersion.Split('+')[0])" } | Out-File out\result.txt -Append
 
           # === exactly what the 5.24/5.27 updater does (installDir = the Service folder) ===
-          $installDir = "$root\Service"; $staging = "$env:TEMP\pcplus-update\staging"
+          $installDir = "$root\Service"; $staging = "C:\pcplus-update\staging"
           Expand-Archive new.zip -DestinationPath $staging -Force
           Get-Process PCPlusTray -ErrorAction SilentlyContinue | Stop-Process -Force
           Stop-Service PCPlusEndpoint -Force; Start-Sleep -Seconds 2
