@@ -42,6 +42,25 @@ function Log([string]$m) {
     Write-Output $line
     Add-Content -Path $LogFile -Value $line -ErrorAction SilentlyContinue
 }
+# Copies one folder's files; a file Windows has locked (running exe, antivirus scan) is renamed aside first,
+# which Windows allows even while it is in use, then replaced. Renamed leftovers are removed on the next run.
+function Copy-Robust([string]$from, [string]$to, [switch]$Recurse) {
+    New-Item -ItemType Directory -Force -Path $to | Out-Null
+    foreach ($item in Get-ChildItem $from) {
+        $dest = Join-Path $to $item.Name
+        if ($item.PSIsContainer) { if ($Recurse) { Copy-Robust $item.FullName $dest -Recurse }; continue }
+        if ($item.Extension -eq '.ps1') { continue }
+        for ($i = 1; $i -le 5; $i++) {
+            try { Copy-Item $item.FullName $dest -Force -ErrorAction Stop; break }
+            catch {
+                if ($i -eq 5) { throw }
+                Get-Process PCPlusTray -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                if (Test-Path $dest) { try { Rename-Item $dest "$($item.Name).old-$(Get-Random)" -Force -ErrorAction Stop } catch { } }
+                Start-Sleep -Seconds 2
+            }
+        }
+    }
+}
 function FileVer([string]$p) {
     if (Test-Path $p) { return ((Get-Item $p).VersionInfo.ProductVersion -split '\+')[0] } else { return "" }
 }
@@ -82,6 +101,14 @@ Log "Package $tag contains v$newVer"
 $svc = Get-Service $ServiceName -ErrorAction SilentlyContinue
 # Disabled while files are swapped, so Windows' "restart on failure" can't bring the old one back mid-copy
 if ($svc) { sc.exe config $ServiceName start= disabled | Out-Null }
+# Safety net: whatever fails from here on, the service is never left disabled or stopped
+trap {
+    Log "Unexpected error: $($_.Exception.Message)"
+    sc.exe config $ServiceName start= auto | Out-Null
+    Start-Service $ServiceName -ErrorAction SilentlyContinue
+    Log "Service put back on (v$(FileVer "$SvcDir\PCPlusService.exe"))"
+    exit 1
+}
 if ($svc -and $svc.Status -ne 'Stopped') {
     Log "Stopping service"
     Stop-Service $ServiceName -Force -ErrorAction SilentlyContinue
@@ -89,7 +116,9 @@ if ($svc -and $svc.Status -ne 'Stopped') {
     while ((Get-Service $ServiceName).Status -ne 'Stopped' -and (Get-Date) -lt $t) { Start-Sleep 1 }
 }
 Get-Process PCPlusService, PCPlusTray -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Start-Sleep 2
+$t = (Get-Date).AddSeconds(20)
+while ((Get-Process PCPlusService, PCPlusTray -ErrorAction SilentlyContinue) -and (Get-Date) -lt $t) { Start-Sleep 1 }
+Get-ChildItem $SvcDir, $TrayDir -Filter "*.old-*" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 
 # ---- 3. One backup (replaces older backups) ----
 Get-ChildItem $Root -Directory -Filter "backup-*" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
@@ -102,17 +131,20 @@ Log "Backup kept in $backup"
 # ---- 4. Copy new files + clean leftovers of the old broken updater ----
 function Restore-Backup {
     Log "Restoring backup"
-    Get-ChildItem "$backup\Service" -File | Copy-Item -Destination $SvcDir -Force
-    Get-ChildItem "$backup\Tray" -File | Copy-Item -Destination $TrayDir -Force
+    Copy-Robust "$backup\Service" $SvcDir
+    Copy-Robust "$backup\Tray" $TrayDir
 }
 try {
-    Get-ChildItem $pkgSvc -File | Where-Object { $_.Extension -ne '.ps1' } | Copy-Item -Destination $SvcDir -Force
-    Copy-Item "$pkgTray\*" $TrayDir -Recurse -Force
-    if (Test-Path "$pkg\browser-extension") { Copy-Item "$pkg\browser-extension" $Root -Recurse -Force }
+    Copy-Robust $pkgSvc $SvcDir      # files only (sub-folders of the package root are Tray etc.)
+    Copy-Robust $pkgTray $TrayDir -Recurse
+    if (Test-Path "$pkg\browser-extension") { Copy-Robust "$pkg\browser-extension" "$Root\browser-extension" -Recurse }
 } catch {
     Log "Copy failed: $($_.Exception.Message)"
-    Restore-Backup
-    throw
+    try { Restore-Backup } catch { Log "Restore problem: $($_.Exception.Message)" }
+    sc.exe config $ServiceName start= auto | Out-Null
+    Start-Service $ServiceName -ErrorAction SilentlyContinue
+    Log "Service put back on (v$(FileVer "$SvcDir\PCPlusService.exe"))"
+    exit 1
 }
 foreach ($d in "Tray", "Service", "browser-extension") {
     if (Test-Path "$SvcDir\$d") { Remove-Item "$SvcDir\$d" -Recurse -Force -ErrorAction SilentlyContinue }
