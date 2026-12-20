@@ -664,12 +664,13 @@ namespace PCPlus.Tray.Forms
                 var scoreStr = hasData ? $"{score}" : "--";
                 using var scoreFont = new Font("Segoe UI", 20, FontStyle.Bold);
                 using var scoreBrush = new SolidBrush(hasData ? statusColor : TextMuted);
+                // Number slightly above centre, small "SCORE" caption below it (they used to overlap)
                 g.DrawString(scoreStr, scoreFont, scoreBrush,
-                    new RectangleF(ringX, ringY - 2, ringSize, ringSize - 10), sf);
-                using var scoreLbl = new Font("Segoe UI", 7f);
+                    new RectangleF(ringX, ringY - 8, ringSize, ringSize - 10), sf);
+                using var scoreLbl = new Font("Segoe UI Semibold", 7f);
                 using var lblBrush = new SolidBrush(TextMuted);
                 g.DrawString("SCORE", scoreLbl, lblBrush,
-                    new RectangleF(ringX, ringY + 22, ringSize, 30), sf);
+                    new RectangleF(ringX, ringY + ringSize / 2f + 6, ringSize, 16), sf);
             };
             _contentArea.Controls.Add(heroCard);
             y += 148;
