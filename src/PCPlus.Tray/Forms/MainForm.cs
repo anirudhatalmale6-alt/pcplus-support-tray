@@ -332,10 +332,8 @@ namespace PCPlus.Tray.Forms
 
         private void ShowView(string viewId)
         {
-            if (viewId == "support" && OpenSupportCenter != null)
-            {
-                try { OpenSupportCenter(); return; } catch { }
-            }
+            // "Support Center" keeps the full 5.27 page (live chat, ticket, remote, phone, VPN, website,
+            // emergency, service status, business hours, quick help); a button on it opens the V1.2.2 Support Center.
             _currentView = viewId;
             _headerBar?.Invalidate();
             // Refresh all nav buttons
@@ -3436,6 +3434,14 @@ namespace PCPlus.Tray.Forms
                 g.DrawString("Get in touch with our support team through live chat, email, or phone.", subFont, subBrush, 87, 52);
                 g.DrawString("Our technicians are ready to assist you.", subFont, subBrush, 87, 74);
             };
+            if (OpenSupportCenter != null)
+            {
+                var scBtn = CreateActionButton("Open Support Center  \u203A", AccentTeal,
+                    new Point(heroCard.Width - 230, 35), new Size(205, 40));
+                scBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+                scBtn.Click += (s, e) => { try { OpenSupportCenter(); } catch { } };
+                heroCard.Controls.Add(scBtn);
+            }
             _contentArea.Controls.Add(heroCard);
             y += 110 + gap;
 

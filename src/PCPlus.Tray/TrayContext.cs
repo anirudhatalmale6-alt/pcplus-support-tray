@@ -24,7 +24,6 @@ namespace PCPlus.Tray
         private readonly LocalFallback _localFallback;
         private readonly System.Windows.Forms.Timer _reconnectTimer;
         private readonly System.Windows.Forms.Timer _heartbeatTimer;
-        private System.Windows.Forms.Timer _alertTimer = null!;
         private bool _serviceConnected;
         private bool _connecting;
         private HttpClient? _dashboardHttp;
@@ -148,49 +147,54 @@ namespace PCPlus.Tray
                 try { await SendDirectHeartbeatAsync(); } catch { }
             });
 
-            // Show startup notification after brief delay
-            _ = Task.Delay(3000).ContinueWith(_ =>
-            {
-                try
-                {
-                    _trayIcon.BalloonTipTitle = "PC Plus Endpoint Protection";
-                    _trayIcon.BalloonTipText = "Protection is active. 8 security modules running.";
-                    _trayIcon.BalloonTipIcon = ToolTipIcon.Info;
-                    _trayIcon.ShowBalloonTip(4000);
-                }
-                catch { }
-            }, TaskScheduler.FromCurrentSynchronizationContext());
-
-            // Periodic security insight balloons (every 5 minutes)
-            _alertTimer = new System.Windows.Forms.Timer { Interval = 300000 };
-            _alertTimer.Tick += (s, e) => ShowPeriodicAlert();
-            _alertTimer.Start();
+            // No start-up pop-up and no timed "insight" pop-ups any more: they repeated fixed, made-up texts
+            // every 5 minutes ("Blocked 3 suspicious URLs..."), which customers found annoying and which were not real.
+            // Only real alerts from the service pop up, filtered by the trayPopups / trayPopupGapMinutes settings.
         }
 
-        private readonly string[] _periodicAlerts = new[]
-        {
-            "Phishing Protection|Blocked 3 suspicious URLs in the last hour.",
-            "Security Scanner|All 175 security checks passed. System secure.",
-            "Ransomware Shield|No suspicious file activity detected. Folders protected.",
-            "System Health|CPU temperature normal. All drives healthy.",
-            "Compliance Check|CyberSecure Canada compliance: 75% - 3 items need attention.",
-            "Backup Monitor|Last backup completed successfully. 847 recovery points available.",
-            "Vulnerability Scanner|Network scan complete. No critical vulnerabilities detected.",
-        };
-        private int _alertIndex;
+        // ---- Pop-up settings (config.json, pushed from the dashboard's Endpoint Config page) ----
+        //   trayPopups:          "all" | "important" (default: warnings and above) | "off" (only threats/emergencies)
+        //   trayPopupGapMinutes: the same alert does not pop up again within this time (default 60)
+        //   showBalloonAlerts:   old setting; "false" = "off"
+        private (string Mode, int GapMinutes) _popupCfg = ("important", 60);
+        private DateTime _popupCfgRead = DateTime.MinValue;
+        private readonly Dictionary<string, DateTime> _lastPopup = new();
+        private DateTime _lastAnyPopup = DateTime.MinValue;
 
-        private void ShowPeriodicAlert()
+        private (string Mode, int GapMinutes) PopupSettings()
         {
+            if ((DateTime.UtcNow - _popupCfgRead).TotalSeconds < 60) return _popupCfg;
+            _popupCfgRead = DateTime.UtcNow;
             try
             {
-                var parts = _periodicAlerts[_alertIndex % _periodicAlerts.Length].Split('|');
-                _trayIcon.BalloonTipTitle = parts[0];
-                _trayIcon.BalloonTipText = parts[1];
-                _trayIcon.BalloonTipIcon = ToolTipIcon.Info;
-                _trayIcon.ShowBalloonTip(4000);
-                _alertIndex++;
+                var f = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PCPlusEndpoint", "config.json");
+                using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(f));
+                string? Str(string k) => doc.RootElement.TryGetProperty(k, out var v) ? (v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : v.ToString()) : null;
+                var mode = (Str("trayPopups") ?? "").Trim().ToLowerInvariant();
+                if (mode != "all" && mode != "important" && mode != "off") mode = "important";
+                if (string.Equals(Str("showBalloonAlerts"), "false", StringComparison.OrdinalIgnoreCase)) mode = "off";
+                var gap = int.TryParse(Str("trayPopupGapMinutes"), out var gm) ? Math.Clamp(gm, 0, 10080) : 60;
+                _popupCfg = (mode, gap);
             }
             catch { }
+            return _popupCfg;
+        }
+
+        /// <summary>Decides whether a real alert may pop up now (mode, same-alert gap, and max one ordinary pop-up per 2 minutes).</summary>
+        private bool MayPopup(string key, AlertSeverity severity)
+        {
+            var (mode, gap) = PopupSettings();
+            bool urgent = severity >= AlertSeverity.Critical;
+            if (mode == "off" && !urgent) return false;
+            if (mode == "important" && severity < AlertSeverity.Warning) return false;
+            var now = DateTime.UtcNow;
+            // Threats/emergencies are never held back by the gap setting (only exact repeats within 1 minute)
+            var minGap = urgent ? Math.Min(gap, 1) : gap;
+            if (_lastPopup.TryGetValue(key, out var last) && (now - last).TotalMinutes < minGap) return false;
+            if (!urgent && (now - _lastAnyPopup).TotalMinutes < 2) return false;
+            _lastPopup[key] = now;
+            _lastAnyPopup = now;
+            return true;
         }
 
         private async Task ConnectToServiceAsync()
@@ -274,6 +278,7 @@ namespace PCPlus.Tray
         {
             try
             {
+                if (!MayPopup($"{alert.ModuleId}|{alert.Title}", alert.Severity)) return;
                 _trayIcon.BalloonTipTitle = alert.Title;
                 _trayIcon.BalloonTipText = alert.Message;
                 _trayIcon.BalloonTipIcon = alert.Severity switch
@@ -290,6 +295,7 @@ namespace PCPlus.Tray
 
         private void ShowThreatBalloon()
         {
+            if (!MayPopup("threat", AlertSeverity.Emergency)) return;
             _trayIcon.BalloonTipTitle = "THREAT DETECTED";
             _trayIcon.BalloonTipText = "A potential ransomware threat was detected. Click for details.";
             _trayIcon.BalloonTipIcon = ToolTipIcon.Error;

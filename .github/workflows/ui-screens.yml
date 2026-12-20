@@ -60,7 +60,7 @@ jobs:
 
           StartService "Free"
           Page "--show" "dashboard" "free-dashboard" 45
-          foreach ($v in "scanner","protection","history","lockdown","advisor","vulnerability","wifi","dns","policies","system") {
+          foreach ($v in "support","scanner","protection","history","lockdown","advisor","vulnerability","wifi","dns","policies","system") {
             Page "--show" $v "free-$v"
           }
           Page "--support" "home" "free-support-home" 30
