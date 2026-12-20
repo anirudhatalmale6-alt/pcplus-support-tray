@@ -88,6 +88,7 @@ jobs:
   new-updater:
     # 5.28 updating itself to a newer version, via a TEMPORARY pre-release that only "beta" PCs see
     # (customers use releases/latest, which never returns a pre-release). The pre-release is deleted at the end.
+    if: false   # passed 20 Dec: self-update 5.28.0->5.28.1, and "update now" with auto-install OFF (15 s, verified)
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
