@@ -3431,8 +3431,10 @@ namespace PCPlus.Tray.Forms
 
                 using var subFont = new Font("Segoe UI", 10);
                 using var subBrush = new SolidBrush(TextMuted);
-                g.DrawString("Get in touch with our support team through live chat, email, or phone.", subFont, subBrush, 87, 52);
-                g.DrawString("Our technicians are ready to assist you.", subFont, subBrush, 87, 74);
+                // Text stays left of the "Open Support Center" button (wraps instead of running under it)
+                float textW = Math.Max(200, heroCard.Width - 87 - (OpenSupportCenter != null ? 250 : 20));
+                g.DrawString("Get in touch with our support team through live chat, email, or phone. Our technicians are ready to assist you.",
+                    subFont, subBrush, new RectangleF(87, 52, textW, 50));
             };
             if (OpenSupportCenter != null)
             {
