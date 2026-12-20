@@ -213,15 +213,18 @@ jobs:
         shell: powershell
         run: |
           $root = "$env:ProgramFiles\PC Plus\Endpoint Protection"
-          Start-Process "$root\Tray\PCPlusTray.exe"
-          # A second process keeps PCPlusTray.exe open the way antivirus does (rename allowed, overwrite not), for 150 s
-          $hold = 'f=[IO.File]::Open("' + "$root\Tray\PCPlusTray.exe" + '","Open","Read","Read, Delete"); Start-Sleep 150; $f.Close()'
-          Start-Process powershell -ArgumentList "-NoProfile", "-Command", ('$' + $hold) -WindowStyle Hidden
+          $exe = "$root\Tray\PCPlusTray.exe"
+          Start-Process $exe
           Start-Sleep 5
+          # Hold PCPlusTray.exe open the way antivirus does (rename allowed, overwrite not)
+          $f = [IO.File]::Open($exe, 'Open', 'Read', 'Read, Delete')
+          $blocked = $false; try { Copy-Item "$root\Service\PCPlusService.exe" $exe -Force -ErrorAction Stop } catch { $blocked = $true }
+          "C lock really blocks a normal copy: $blocked" | Out-File out\result.txt -Append
           & .\deploy\Update-PCPlusEndpoint.ps1 -ZipPath C:\pkg528.zip *>&1 | Out-File out\C-script.txt
           "C exit code: $LASTEXITCODE" | Out-File out\result.txt -Append
           $w = Get-CimInstance Win32_Service -Filter "Name='PCPlusEndpoint'"
-          "C after: $($w.State) start=$($w.StartMode) tray v$((Get-Item "$root\Tray\PCPlusTray.exe").VersionInfo.ProductVersion) leftovers: $((Get-ChildItem "$root\Tray" -Filter *.old-* | ForEach-Object Name) -join ',')" | Out-File out\result.txt -Append
+          "C after: $($w.State) start=$($w.StartMode) tray v$((Get-Item $exe).VersionInfo.ProductVersion) size=$((Get-Item $exe).Length) leftovers: $((Get-ChildItem "$root\Tray" -Filter *.old-* | ForEach-Object Name) -join ',')" | Out-File out\result.txt -Append
+          $f.Close()
       - name: D) service with the bad dashboard address "Home" must not crash
         shell: powershell
         run: |
