@@ -222,7 +222,16 @@ jobs:
           "C exit code: $LASTEXITCODE" | Out-File out\result.txt -Append
           $w = Get-CimInstance Win32_Service -Filter "Name='PCPlusEndpoint'"
           "C after: $($w.State) start=$($w.StartMode) tray v$((Get-Item "$root\Tray\PCPlusTray.exe").VersionInfo.ProductVersion) leftovers: $((Get-ChildItem "$root\Tray" -Filter *.old-* | ForEach-Object Name) -join ',')" | Out-File out\result.txt -Append
-          Start-Sleep 20
+      - name: D) service with the bad dashboard address "Home" must not crash
+        shell: powershell
+        run: |
+          $c = "$env:ProgramData\PCPlusEndpoint\config.json"
+          $j = Get-Content $c -Raw | ConvertFrom-Json; $j.dashboardApiUrl = "Home"; $j | ConvertTo-Json | Set-Content $c
+          Restart-Service PCPlusEndpoint -Force
+          Start-Sleep 45
+          $w = Get-CimInstance Win32_Service -Filter "Name='PCPlusEndpoint'"
+          $crash = @(Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-2)} -EA 0 | Where-Object { $_.Message -match 'PCPlusService' -and $_.Message -match 'UriFormatException' }).Count
+          "D after 'Home': $($w.State) pid=$($w.ProcessId) crashes=$crash" | Out-File out\result.txt -Append
           Copy-Item "$env:ProgramData\PCPlusEndpoint\Logs\*" out\ -Recurse -ErrorAction SilentlyContinue
           sc.exe stop PCPlusEndpoint | Out-Null
       - uses: actions/upload-artifact@v4
