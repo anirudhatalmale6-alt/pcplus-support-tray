@@ -251,6 +251,8 @@ namespace PCPlus.Service.Engine
                 {
                     IpcRequestType.Ping => IpcResponse.Ok(request.Id, "pong"),
 
+                    IpcRequestType.CheckForUpdates => await HandleCheckForUpdates(request),
+
                     IpcRequestType.GetServiceStatus => IpcResponse.Ok(request.Id,
                         GetServiceStatus()),
 
@@ -508,6 +510,16 @@ namespace PCPlus.Service.Engine
                 && rm.IsRunning && SafeStatus(rm).Metrics.TryGetValue("lockdownActive", out var la)
                 && la is true
         };
+
+        /// <summary>Set by the service once the auto-updater exists: "update now" (tray button / dashboard command).</summary>
+        public Func<Task<string>>? UpdateNowHandler { get; set; }
+
+        private async Task<IpcResponse> HandleCheckForUpdates(IpcRequest request)
+        {
+            if (UpdateNowHandler == null) return IpcResponse.Fail(request.Id, "Updater not ready yet, try again in a minute");
+            var result = await UpdateNowHandler();
+            return IpcResponse.Ok(request.Id, result, result);
+        }
 
         private static ModuleStatus SafeStatus(IModule m)
         {

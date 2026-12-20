@@ -253,6 +253,10 @@ namespace PCPlus.Core.IPC
         public Task<IpcResponse> PingAsync() =>
             SendRequestAsync(new IpcRequest { Type = IpcRequestType.Ping }, 3000);
 
+        /// <summary>Ask the service to check GitHub now and install a newer version if there is one.</summary>
+        public Task<IpcResponse> CheckForUpdatesAsync() =>
+            SendRequestAsync(new IpcRequest { Type = IpcRequestType.CheckForUpdates });
+
         public Task<IpcResponse> GetLicenseInfoAsync() =>
             SendRequestAsync(new IpcRequest { Type = IpcRequestType.GetLicenseInfo });
 

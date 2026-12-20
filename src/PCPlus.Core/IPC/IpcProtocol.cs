@@ -161,7 +161,10 @@ namespace PCPlus.Core.IPC
         GetNetworkReport,
 
         // Authentication
-        Authenticate
+        Authenticate,
+
+        // Updates (keep new values at the END: the enum travels as a number)
+        CheckForUpdates
     }
 
     /// <summary>Message sent from service to tray.</summary>

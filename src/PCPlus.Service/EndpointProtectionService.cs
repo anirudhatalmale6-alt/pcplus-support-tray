@@ -115,6 +115,9 @@ namespace PCPlus.Service
             // Start auto-updater
             _autoUpdater = new AutoUpdater(_config, _engine);
             _autoUpdater.Start();
+            var updater = _autoUpdater;
+            _engine.UpdateNowHandler = () => updater.UpdateNowAsync("tray");
+            _dashboardClient.UpdateNowHandler = () => updater.UpdateNowAsync("dashboard");
 
             // Start tray watchdog (auto-restarts tray if it crashes)
             _trayWatchdog = new TrayWatchdog(_config, _engine);

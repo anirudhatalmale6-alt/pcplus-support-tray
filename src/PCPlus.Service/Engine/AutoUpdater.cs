@@ -48,6 +48,32 @@ namespace PCPlus.Service.Engine
                 $"Auto-updater started (current: v{CurrentVersion}, check interval: {interval.TotalHours}h)");
         }
 
+        private bool _manual;
+        private DateTime _lastManual = DateTime.MinValue;
+
+        /// <summary>
+        /// "Update now" from the tray button or the dashboard. Checks immediately and installs a newer
+        /// version even when automatic install is off for this PC (a person asked for it).
+        /// Returns a short sentence for the user.
+        /// </summary>
+        public async Task<string> UpdateNowAsync(string source)
+        {
+            if (_updateInProgress || UpdateStatus == "installing") return "An update is already being installed.";
+            if ((DateTime.UtcNow - _lastManual).TotalSeconds < 20) return "Already checking, please wait a moment.";
+            _lastManual = DateTime.UtcNow;
+            UpdateLog($"update now requested ({source})");
+            _manual = true;
+            try { await CheckForUpdateAsync(); }
+            finally { _manual = false; }
+            return UpdateStatus switch
+            {
+                "installing" or "update_available" => $"Installing version {LatestVersion}. The PC Plus app will restart by itself in about a minute.",
+                "up_to_date" => $"You have the latest version ({CurrentVersion}).",
+                "gave_up" => $"Version {LatestVersion} could not be installed on this PC. Please contact PC Plus Computing.",
+                _ => "Could not reach the update server. Please check the internet connection and try again."
+            };
+        }
+
         public async Task CheckForUpdateAsync()
         {
             if (_updateInProgress) return;
@@ -101,12 +127,13 @@ namespace PCPlus.Service.Engine
                         $"Update available: v{CurrentVersion} -> v{latestVer}");
 
                     var autoInstallSetting = _config.GetValue("autoUpdateInstall");
-                    var autoInstall = autoInstallSetting == null || autoInstallSetting.ToLower() != "false";
+                    var autoInstall = _manual || autoInstallSetting == null || autoInstallSetting.ToLower() != "false";
                     if (autoInstall)
                     {
-                        // Loop guard: never retry the same version more than 3 times
+                        // Loop guard: never retry the same version more than 3 times automatically
+                        // (a person pressing "update now" gets one more try each time)
                         var attempts = CountAttempt(tagName, false);
-                        if (attempts >= 3)
+                        if (attempts >= 3 && !_manual)
                         {
                             UpdateStatus = "gave_up";
                             UpdateLog($"check: v{CurrentVersion} -> {tagName} available, skipped (already tried {attempts} times)");
@@ -114,7 +141,13 @@ namespace PCPlus.Service.Engine
                         }
                         CountAttempt(tagName, true);
                         UpdateLog($"check: v{CurrentVersion} -> {tagName} available, installing (attempt {attempts + 1})");
-                        await DownloadAndInstallAsync(release);
+                        if (_manual)
+                        {
+                            UpdateStatus = "installing";
+                            var rel = release.Clone();
+                            _ = Task.Run(async () => { await Task.Delay(1500); await DownloadAndInstallAsync(rel); });
+                        }
+                        else await DownloadAndInstallAsync(release);
                     }
                     else
                     {

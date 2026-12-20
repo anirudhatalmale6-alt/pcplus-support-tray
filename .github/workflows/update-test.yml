@@ -10,7 +10,7 @@ on:
 
 jobs:
   update:
-    if: false
+    if: false   # old->5.28 test: passed 19 Dec (5.24 ends on 5.28, clean folders)
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -113,7 +113,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release create v5.28.1 PCPlusEndpoint-Installer.zip --prerelease --title "TEST pre-release (auto-update test, deleted automatically)" --notes "Temporary test, not for customers." --target ${{ github.sha }}
-      - name: Install 5.28.0 on beta channel and let it update itself
+      - name: Install 5.28.0 (automatic install OFF) and press "update now" from the tray
         shell: pwsh
         run: |
           Add-Content "$env:windir\System32\drivers\etc\hosts" "`n127.0.0.1 dashboard.pcpluscomputing.com"
@@ -122,20 +122,26 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$root\Service","$root\Tray","$env:ProgramData\PCPlusEndpoint\Logs" | Out-Null
           Copy-Item p5.28.0\Service\* "$root\Service" -Recurse -Force
           Copy-Item p5.28.0\Tray\* "$root\Tray" -Recurse -Force
-          @{ updateChannel = "beta" } | ConvertTo-Json | Set-Content "$env:ProgramData\PCPlusEndpoint\config.json"
+          @{ updateChannel = "beta"; autoUpdateInstall = "false"; trayWatchdogEnabled = "false" } | ConvertTo-Json | Set-Content "$env:ProgramData\PCPlusEndpoint\config.json"
           sc.exe create PCPlusEndpoint binPath= "`"$root\Service\PCPlusService.exe`"" start= demand | Out-Null
           sc.exe start PCPlusEndpoint | Out-Null
-          $deadline = (Get-Date).AddMinutes(12)
+          # With automatic install off, the service must NOT update by itself
+          Start-Sleep -Seconds 90
+          "before button: service file v$((Get-Item "$root\Service\PCPlusService.exe").VersionInfo.ProductVersion.Split('+')[0])" | Out-File out\result.txt
+          # The "update now" button (same code path as the menu item and the Support Center tile)
+          Start-Process "$root\Tray\PCPlusTray.exe" -ArgumentList "--update-now"
+          $deadline = (Get-Date).AddMinutes(8)
           do { Start-Sleep -Seconds 20; $v = (Get-Item "$root\Service\PCPlusService.exe").VersionInfo.ProductVersion.Split('+')[0] } while ($v -ne '5.28.1' -and (Get-Date) -lt $deadline)
           Start-Sleep -Seconds 40
           $p = Get-CimInstance Win32_Process -Filter "Name='PCPlusService.exe'" | Select-Object -First 1
-          "service file: v$v" | Out-File out\result.txt
+          "after button: service file v$v" | Out-File out\result.txt -Append
           "running service: $($p.ExecutablePath) v$(if ($p) { (Get-Item $p.ExecutablePath).VersionInfo.ProductVersion.Split('+')[0] })" | Out-File out\result.txt -Append
           "tray file: v$((Get-Item "$root\Tray\PCPlusTray.exe").VersionInfo.ProductVersion.Split('+')[0])" | Out-File out\result.txt -Append
           "service state: $((Get-Service PCPlusEndpoint).Status)" | Out-File out\result.txt -Append
           "folders in root: $((Get-ChildItem $root -Directory | Select-Object -ExpandProperty Name) -join ', ')" | Out-File out\result.txt -Append
           "folders in Service: $((Get-ChildItem "$root\Service" -Directory | Select-Object -ExpandProperty Name) -join ', ')" | Out-File out\result.txt -Append
           Copy-Item "$env:ProgramData\PCPlusEndpoint\Logs\*" out\ -Recurse -ErrorAction SilentlyContinue
+          Copy-Item "$env:LOCALAPPDATA\PCPlusComputing\tray.log" out\ -ErrorAction SilentlyContinue
           sc.exe stop PCPlusEndpoint | Out-Null
       - name: Delete the temporary pre-release
         if: always()

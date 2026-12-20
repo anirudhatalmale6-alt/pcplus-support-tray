@@ -92,6 +92,22 @@ namespace PCPlus.Tray
                 startTimer.Start();
             }
 
+            //   PCPlusTray.exe --update-now       asks the service to check for and install a newer version (support / RMM use)
+            if (Array.IndexOf(cmd, "--update-now") >= 0)
+            {
+                _ = Task.Delay(10000).ContinueWith(async _ =>
+                {
+                    var msg = await UpdateNowAsync();
+                    try
+                    {
+                        _trayIcon.BalloonTipTitle = "PC Plus Updates";
+                        _trayIcon.BalloonTipText = msg;
+                        _trayIcon.ShowBalloonTip(6000);
+                    }
+                    catch { }
+                });
+            }
+
             // Initial connection after brief delay (service may still be starting)
             _ = Task.Delay(5000).ContinueWith(async _ =>
             {
@@ -280,6 +296,26 @@ namespace PCPlus.Tray
             _trayIcon.ShowBalloonTip(10000);
         }
 
+        /// <summary>"Update now": asks the PC Plus service (which has the rights to install) to check and update.</summary>
+        private async Task<string> UpdateNowAsync()
+        {
+            try
+            {
+                if (!_ipc.IsConnected) await _ipc.ConnectAsync();
+                var r = await _ipc.CheckForUpdatesAsync();
+                LogTray("Update now: " + (r.Success ? r.Message : "failed: " + r.Message));
+                if (r.Success && !string.IsNullOrWhiteSpace(r.Message)) return r.Message;
+                return string.IsNullOrWhiteSpace(r.Message)
+                    ? "Could not check for updates right now. Please try again later."
+                    : r.Message;
+            }
+            catch (Exception ex)
+            {
+                LogTray("Update now error: " + ex.Message);
+                return "The PC Plus service is not responding, so the update could not start. Please contact PC Plus Computing.";
+            }
+        }
+
         private void UpdateTrayIcon()
         {
             var oldIcon = _trayIcon.Icon;
@@ -462,6 +498,22 @@ namespace PCPlus.Tray
             var dashItem = new ToolStripMenuItem("Protection Console");
             dashItem.Click += (s, e) => ShowDashboard();
             menu.Items.Add(dashItem);
+
+            // Update now (the service checks GitHub and installs a newer version)
+            var updItem = new ToolStripMenuItem("Check for Updates");
+            updItem.Click += async (s, e) =>
+            {
+                var msg = await UpdateNowAsync();
+                try
+                {
+                    _trayIcon.BalloonTipTitle = "PC Plus Updates";
+                    _trayIcon.BalloonTipText = msg;
+                    _trayIcon.BalloonTipIcon = ToolTipIcon.Info;
+                    _trayIcon.ShowBalloonTip(6000);
+                }
+                catch { }
+            };
+            menu.Items.Add(updItem);
 
             // Security Report
             var secItem = new ToolStripMenuItem("Security Report");
@@ -685,7 +737,8 @@ namespace PCPlus.Tray
                     _supportCenter = new SupportCenter.SupportCenterWindow
                     {
                         EditionProvider = GetEditionAsync,
-                        OpenConsole = () => ShowMainForm("dashboard")
+                        OpenConsole = () => ShowMainForm("dashboard"),
+                        UpdateNow = UpdateNowAsync
                     };
                     _ = _supportCenter.Handle;
                 }

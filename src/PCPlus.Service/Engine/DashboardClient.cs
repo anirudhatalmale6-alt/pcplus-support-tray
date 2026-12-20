@@ -26,6 +26,9 @@ namespace PCPlus.Service.Engine
         public bool IsConnected { get; private set; }
         public DateTime LastHeartbeat { get; private set; }
 
+        /// <summary>Set by the service: runs "update now" (dashboard command "update").</summary>
+        public Func<Task<string>>? UpdateNowHandler { get; set; }
+
         public DashboardClient(ServiceConfig config, ModuleEngine engine)
         {
             _config = config;
@@ -408,7 +411,16 @@ namespace PCPlus.Service.Engine
                     break;
 
                 case "update":
-                    _engine.Log(LogLevel.Info, "dashboard-client", "Update check requested from dashboard");
+                    _engine.Log(LogLevel.Info, "dashboard-client", "Update requested from dashboard");
+                    if (UpdateNowHandler != null)
+                    {
+                        var h = UpdateNowHandler;
+                        _ = Task.Run(async () =>
+                        {
+                            try { _engine.Log(LogLevel.Info, "dashboard-client", "Update: " + await h()); }
+                            catch (Exception ex) { _engine.Log(LogLevel.Warning, "dashboard-client", "Update failed: " + ex.Message); }
+                        });
+                    }
                     break;
             }
         }
