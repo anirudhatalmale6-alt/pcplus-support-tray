@@ -708,7 +708,7 @@ namespace PCPlus.Tray
                     var lic = await Task.Run(async () => await _ipc.GetLicenseInfoAsync());
                     for (int i = 0; i < 4 && !lic.Success; i++) { await Task.Delay(3000); lic = await Task.Run(async () => await _ipc.GetLicenseInfoAsync()); }
                     var li = lic.Success ? lic.GetData<LicenseInfo>() : null;
-                    if (li != null) { connected = true; tier = li.Tier.ToString(); }
+                    if (li != null) { connected = true; tier = li.Tier.ToString(); LogTray("Support Center edition: " + tier); }
                     else LogTray("GetLicenseInfo failed: " + lic.Message);
                     try
                     {

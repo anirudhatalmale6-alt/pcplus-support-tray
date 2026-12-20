@@ -4134,6 +4134,18 @@ namespace PCPlus.Tray.Forms
                 // Fetch data from service if connected (TrayContext handles connection)
                 if (_ipc.IsConnected)
                 {
+                    // Licence first, on its own (drives the edition badge)
+                    try
+                    {
+                        var licResp = await Task.Run(() => _ipc.GetLicenseInfoAsync());
+                        var li = licResp.Success ? licResp.GetData<LicenseInfo>() : null;
+                        if (li != null) { if (_tier != li.Tier) TrayLog.Write("MainForm licence: " + li.Tier); _tier = li.Tier; }
+                        else TrayLog.Write("MainForm GetLicenseInfo: " + licResp.Message);
+                    }
+                    catch (Exception ex) { TrayLog.Write("MainForm GetLicenseInfo error: " + ex.Message); }
+                    _headerBar?.Invalidate();
+
+
                     // Fetch health from service
                     var healthResp = await Task.Run(() => _ipc.GetHealthSnapshotAsync());
                     if (healthResp.Success)
@@ -4146,17 +4158,6 @@ namespace PCPlus.Tray.Forms
                     var secResp = await Task.Run(() => _ipc.GetSecurityScoreAsync());
                     if (secResp.Success)
                         _securityResult = secResp.GetData<SecurityScanResult>();
-
-                    // Licence first, on its own (drives the edition badge)
-                    try
-                    {
-                        var licResp = await Task.Run(() => _ipc.GetLicenseInfoAsync());
-                        var li = licResp.Success ? licResp.GetData<LicenseInfo>() : null;
-                        if (li != null) _tier = li.Tier;
-                        else TrayLog.Write("MainForm GetLicenseInfo: " + licResp.Message);
-                    }
-                    catch (Exception ex) { TrayLog.Write("MainForm GetLicenseInfo error: " + ex.Message); }
-                    _headerBar?.Invalidate();
 
                     // Fetch service status
                     try
