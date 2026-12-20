@@ -1,0 +1,85 @@
+name: Update test old->5.28 (Windows)
+
+# Proves a PC on an old version (5.24, with the old broken updater) ends up correctly on the new
+# version when it receives the new release package, and that 5.28's own updater works afterwards.
+on:
+  workflow_dispatch:
+  push:
+    branches: [v528-design]
+    paths: ['.github/workflows/update-test.yml']
+
+jobs:
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build the new package exactly like a release
+        shell: pwsh
+        run: |
+          dotnet publish src/PCPlus.Service/PCPlus.Service.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=5.28.0 -o package/Service
+          dotnet publish src/PCPlus.Tray/PCPlus.Tray.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=5.28.0 -o package/Tray
+          New-Item -ItemType Directory -Force -Path pkgroot | Out-Null
+          Copy-Item package\Service\* pkgroot\ -Recurse -Force
+          Copy-Item package\Tray pkgroot\Tray -Recurse -Force
+          Copy-Item browser-extension pkgroot\browser-extension -Recurse -Force
+          Copy-Item deploy\Install-PCPlusEndpoint.ps1 pkgroot\ -Force
+          Compress-Archive -Path pkgroot\* -DestinationPath new.zip
+
+      - name: Old PC (5.24) receives the new package through the OLD update method
+        shell: pwsh
+        run: |
+          Add-Content "$env:windir\System32\drivers\etc\hosts" "`n127.0.0.1 dashboard.pcpluscomputing.com"
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          $rel = Invoke-RestMethod -Headers @{ 'User-Agent' = 'diag' } https://api.github.com/repos/anirudhatalmale6-alt/pcplus-support-tray/releases/tags/v5.24.0
+          Invoke-WebRequest ($rel.assets | Where-Object { $_.name -like '*Endpoint*Installer*.zip' }).browser_download_url -OutFile old.zip
+          $root = "$env:ProgramFiles\PC Plus\Endpoint Protection"
+          New-Item -ItemType Directory -Force -Path "$root\Service","$root\Tray","$env:ProgramData\PCPlusEndpoint\Logs" | Out-Null
+          Expand-Archive old.zip -DestinationPath x -Force
+          $svc = Get-ChildItem x -Recurse -Filter PCPlusService.exe | Select-Object -First 1
+          $tray = Get-ChildItem x -Recurse -Filter PCPlusTray.exe | Select-Object -First 1
+          Copy-Item "$($svc.DirectoryName)\*" "$root\Service" -Recurse -Force
+          Copy-Item "$($tray.DirectoryName)\*" "$root\Tray" -Recurse -Force
+          @{ autoUpdateInstall = "false" } | ConvertTo-Json | Set-Content "$env:ProgramData\PCPlusEndpoint\config.json"
+          sc.exe create PCPlusEndpoint binPath= "`"$root\Service\PCPlusService.exe`"" start= demand | Out-Null
+          sc.exe start PCPlusEndpoint | Out-Null
+          Start-Sleep -Seconds 30
+          "BEFORE:" | Out-File out\result.txt
+          Get-ChildItem $root -Recurse -Include PCPlusService.exe,PCPlusTray.exe | ForEach-Object { "  $($_.FullName.Substring($root.Length)) v$($_.VersionInfo.ProductVersion.Split('+')[0])" } | Out-File out\result.txt -Append
+
+          # === exactly what the 5.24/5.27 updater does (installDir = the Service folder) ===
+          $installDir = "$root\Service"; $staging = "$env:TEMP\pcplus-update\staging"
+          Expand-Archive new.zip -DestinationPath $staging -Force
+          Get-Process PCPlusTray -ErrorAction SilentlyContinue | Stop-Process -Force
+          Stop-Service PCPlusEndpoint -Force; Start-Sleep -Seconds 2
+          foreach ($file in Get-ChildItem $staging -Recurse -File) {
+            $rel = $file.FullName.Substring($staging.Length + 1)
+            $dest = Join-Path $installDir $rel
+            New-Item -ItemType Directory -Force -Path (Split-Path $dest -Parent) | Out-Null
+            Copy-Item $file.FullName $dest -Force
+          }
+          Start-Service PCPlusEndpoint
+          Start-Sleep -Seconds 60
+
+          "AFTER old-method update + 60s:" | Out-File out\result.txt -Append
+          $p = Get-CimInstance Win32_Process -Filter "Name='PCPlusService.exe'" | Select-Object -First 1
+          "  running service: $($p.ExecutablePath) v$((Get-Item $p.ExecutablePath).VersionInfo.ProductVersion.Split('+')[0])" | Out-File out\result.txt -Append
+          Get-ChildItem $root -Recurse -Include PCPlusService.exe,PCPlusTray.exe | ForEach-Object { "  $($_.FullName.Substring($root.Length)) v$($_.VersionInfo.ProductVersion.Split('+')[0])" } | Out-File out\result.txt -Append
+          "  folders in Service: $((Get-ChildItem "$root\Service" -Directory | Select-Object -ExpandProperty Name) -join ', ')" | Out-File out\result.txt -Append
+
+          # === now 5.28's own updater: enable it and let it check GitHub (latest public = 5.27 -> must NOT downgrade) ===
+          @{ } | ConvertTo-Json | Set-Content "$env:ProgramData\PCPlusEndpoint\config.json"
+          Restart-Service PCPlusEndpoint; Start-Sleep -Seconds 150
+          "AFTER 5.28 updater check:" | Out-File out\result.txt -Append
+          $p = Get-CimInstance Win32_Process -Filter "Name='PCPlusService.exe'" | Select-Object -First 1
+          "  running service v$((Get-Item $p.ExecutablePath).VersionInfo.ProductVersion.Split('+')[0])" | Out-File out\result.txt -Append
+          Copy-Item "$env:ProgramData\PCPlusEndpoint\Logs\*" out\ -Recurse -ErrorAction SilentlyContinue
+          sc.exe stop PCPlusEndpoint | Out-Null
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-test
+          path: out/

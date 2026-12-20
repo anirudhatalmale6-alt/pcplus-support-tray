@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [v528-design]
-    paths-ignore: ['.github/workflows/update-diag.yml']
+    paths-ignore: ['.github/workflows/update-diag.yml', '.github/workflows/update-test.yml']
 
 jobs:
   screens:
