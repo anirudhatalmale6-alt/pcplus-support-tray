@@ -44,6 +44,7 @@ namespace PCPlus.Tray
             _ipc.OnNotification += HandleNotification;
             _ipc.OnConnectionChanged += connected =>
             {
+                if (connected) { try { _supportCenter?.RefreshEdition(); } catch { } }
                 if (_serviceConnected == connected) return;
                 _serviceConnected = connected;
                 UpdateTrayIcon();
@@ -693,16 +694,7 @@ namespace PCPlus.Tray
             }
         }
 
-        private static void LogTray(string msg)
-        {
-            try
-            {
-                var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PCPlusComputing");
-                Directory.CreateDirectory(dir);
-                File.AppendAllText(Path.Combine(dir, "tray.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {msg}{Environment.NewLine}");
-            }
-            catch { }
-        }
+        private static void LogTray(string msg) => TrayLog.Write(msg);
 
         /// <summary>Edition shown in the Support Center: comes from the PC Plus service (dashboard-controlled licence).</summary>
         private async Task<object?> GetEditionAsync()
@@ -714,6 +706,7 @@ namespace PCPlus.Tray
                 if (_ipc.IsConnected)
                 {
                     var lic = await Task.Run(async () => await _ipc.GetLicenseInfoAsync());
+                    if (!lic.Success) { await Task.Delay(2500); lic = await Task.Run(async () => await _ipc.GetLicenseInfoAsync()); }
                     var li = lic.Success ? lic.GetData<LicenseInfo>() : null;
                     if (li != null) { connected = true; tier = li.Tier.ToString(); }
                     else LogTray("GetLicenseInfo failed: " + lic.Message);

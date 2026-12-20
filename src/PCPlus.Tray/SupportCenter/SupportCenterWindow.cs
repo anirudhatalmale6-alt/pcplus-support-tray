@@ -15,6 +15,8 @@ sealed class SupportCenterWindow:Form {
  public Action? OpenConsole;
  /// <summary>Adds this PC's id + name so the server returns only notices meant for it (all / its customer / this PC).</summary>
  static string NoticeUrl(string url){string id="";try{var f=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"PCPlusEndpoint","config.json");using var d=JsonDocument.Parse(File.ReadAllText(f));if(d.RootElement.TryGetProperty("deviceId",out var v))id=v.GetString()??"";}catch{}return url+(url.Contains('?')?"&":"?")+"d="+Uri.EscapeDataString(id)+"&h="+Uri.EscapeDataString(Environment.MachineName);}
+ /// <summary>Re-send the edition (e.g. once the tray has connected to the service).</summary>
+ public void RefreshEdition(){try{if(IsHandleCreated)BeginInvoke(new Action(async()=>await PushEdition()));}catch{}}
  async Task PushEdition(){try{if(EditionProvider!=null)await Send("edition",await EditionProvider());}catch{}}
 
  readonly WebView2 web=new(){Dock=DockStyle.Fill}; readonly Dictionary<string,string> config; readonly Dictionary<string,byte[]> files=new(); readonly Dictionary<string,string> names=new(); readonly HashSet<string> screenshots=new(); readonly HttpClient http=new(){Timeout=TimeSpan.FromSeconds(45)}; bool ready,busy; string pending="home"; Dictionary<string,string>? info;

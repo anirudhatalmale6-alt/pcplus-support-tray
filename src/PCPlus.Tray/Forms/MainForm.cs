@@ -4147,19 +4147,26 @@ namespace PCPlus.Tray.Forms
                     if (secResp.Success)
                         _securityResult = secResp.GetData<SecurityScanResult>();
 
-                    // Fetch service status
-                    var statusResp = await Task.Run(() => _ipc.GetServiceStatusAsync());
-                    if (statusResp.Success)
-                        _serviceStatus = statusResp.GetData<ServiceStatusReport>();
+                    // Licence first, on its own (drives the edition badge)
                     try
                     {
                         var licResp = await Task.Run(() => _ipc.GetLicenseInfoAsync());
                         var li = licResp.Success ? licResp.GetData<LicenseInfo>() : null;
                         if (li != null) _tier = li.Tier;
-                        else if (_serviceStatus?.License != null) _tier = _serviceStatus.License.Tier;
+                        else TrayLog.Write("MainForm GetLicenseInfo: " + licResp.Message);
                     }
-                    catch { }
+                    catch (Exception ex) { TrayLog.Write("MainForm GetLicenseInfo error: " + ex.Message); }
                     _headerBar?.Invalidate();
+
+                    // Fetch service status
+                    try
+                    {
+                        var statusResp = await Task.Run(() => _ipc.GetServiceStatusAsync());
+                        if (statusResp.Success)
+                            _serviceStatus = statusResp.GetData<ServiceStatusReport>();
+                        else TrayLog.Write("MainForm GetServiceStatus: " + statusResp.Message);
+                    }
+                    catch (Exception ex) { TrayLog.Write("MainForm GetServiceStatus error: " + ex.Message); }
 
                     // Fetch alerts
                     var alertResp = await Task.Run(() => _ipc.GetRecentAlertsAsync(20));
