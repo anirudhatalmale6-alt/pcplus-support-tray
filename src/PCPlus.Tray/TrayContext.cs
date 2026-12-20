@@ -45,7 +45,7 @@ namespace PCPlus.Tray
             var ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
             _ipc.OnConnectionChanged += connected =>
             {
-                if (connected) { try { _supportCenter?.RefreshEdition(); } catch { } }
+                if (connected) { try { _supportCenter?.RefreshEdition(); _quickMenu?.RefreshEdition(); } catch { } }
                 if (_serviceConnected == connected) return;
                 _serviceConnected = connected;
                 // Tray icon belongs to the UI thread
@@ -67,11 +67,20 @@ namespace PCPlus.Tray
                 ContextMenuStrip = CreateMenu()
             };
 
-            _trayIcon.DoubleClick += (s, e) => ShowSupportCenter("home");
-            _trayIcon.Click += (s, e) =>
+            // Left-click = Quick Support Menu (approved "universal quick menu"), double-click = Health Dashboard
+            // (main window with all 5.27 menus). A double-click also fires Click first, so the single click waits
+            // for the double-click time before opening the quick menu.
+            var clickTimer = new System.Windows.Forms.Timer { Interval = Math.Max(200, SystemInformation.DoubleClickTime) };
+            clickTimer.Tick += (s, e) => { clickTimer.Stop(); ShowQuickMenu(); };
+            _trayIcon.MouseClick += (s, e) =>
             {
-                if (e is MouseEventArgs me && me.Button == MouseButtons.Left)
-                    ShowSupportCenter("flyout");
+                if (e.Button == MouseButtons.Left) { clickTimer.Stop(); clickTimer.Start(); }
+            };
+            _trayIcon.MouseDoubleClick += (s, e) =>
+            {
+                if (e.Button != MouseButtons.Left) return;
+                clickTimer.Stop();
+                ShowMainForm("dashboard");
             };
 
             // Optional start-up page (used by support staff and the build's screenshot test):
@@ -86,7 +95,7 @@ namespace PCPlus.Tray
                 startTimer.Tick += (s, e) =>
                 {
                     startTimer.Stop(); startTimer.Dispose();
-                    if (which == "--show") ShowMainForm(target); else ShowSupportCenter(target);
+                    if (which == "--show") ShowMainForm(target); else if (target == "flyout") ShowQuickMenu(); else ShowSupportCenter(target);
                 };
                 startTimer.Start();
             }
@@ -494,16 +503,20 @@ namespace PCPlus.Tray
             menu.Items.Add(header);
             menu.Items.Add(new ToolStripSeparator());
 
-            // Support Center (new customer-facing design)
-            var scItem = new ToolStripMenuItem("Open Support Center")
+            // Same first item as 5.27: the main window with all protection menus
+            var dashItem = new ToolStripMenuItem("Health Dashboard")
             { Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
+            dashItem.Click += (s, e) => ShowMainForm("dashboard");
+            menu.Items.Add(dashItem);
+
+            var quickItem = new ToolStripMenuItem("Quick Support Menu");
+            quickItem.Click += (s, e) => ShowQuickMenu();
+            menu.Items.Add(quickItem);
+
+            // V1.2.2 Support Center (ticket, remote support, helpful links, alerts & plan)
+            var scItem = new ToolStripMenuItem("Support Center");
             scItem.Click += (s, e) => ShowSupportCenter("home");
             menu.Items.Add(scItem);
-
-            // Protection Console (previous dashboard window - all protection tools)
-            var dashItem = new ToolStripMenuItem("Protection Console");
-            dashItem.Click += (s, e) => ShowDashboard();
-            menu.Items.Add(dashItem);
 
             // Update now (the service checks GitHub and installs a newer version)
             var updItem = new ToolStripMenuItem("Check for Updates");
@@ -728,6 +741,34 @@ namespace PCPlus.Tray
 
         private MainForm? _mainForm;
         private SupportCenter.SupportCenterWindow? _supportCenter;
+        private SupportCenter.SupportCenterWindow? _quickMenu;
+        private string? _lastLoggedTier;   // own window, so it never takes over an open Support Center
+
+        private void ShowQuickMenu()
+        {
+            try
+            {
+                _webViewOk ??= SupportCenter.SupportCenterAssets.WebViewAvailable();
+                if (_webViewOk != true) { ShowMainForm("dashboard"); return; }
+                if (_quickMenu == null || _quickMenu.IsDisposed)
+                {
+                    _quickMenu = new SupportCenter.SupportCenterWindow
+                    {
+                        EditionProvider = GetEditionAsync,
+                        OpenConsole = () => ShowMainForm("dashboard"),
+                        UpdateNow = UpdateNowAsync
+                    };
+                    _ = _quickMenu.Handle;
+                }
+                _quickMenu.Open("flyout");
+                LogTray("Quick Support Menu opened");
+            }
+            catch (Exception ex)
+            {
+                LogTray("Quick Support Menu error: " + ex.Message);
+                ShowMainForm("dashboard");
+            }
+        }
         private bool? _webViewOk;
 
         /// <summary>Opens the PC Plus Support Center (new design). Falls back to the classic window
@@ -771,7 +812,7 @@ namespace PCPlus.Tray
                     var lic = await Task.Run(async () => await _ipc.GetLicenseInfoAsync());
                     for (int i = 0; i < 4 && !lic.Success; i++) { await Task.Delay(3000); lic = await Task.Run(async () => await _ipc.GetLicenseInfoAsync()); }
                     var li = lic.Success ? lic.GetData<LicenseInfo>() : null;
-                    if (li != null) { connected = true; tier = li.Tier.ToString(); LogTray("Support Center edition: " + tier); }
+                    if (li != null) { connected = true; tier = li.Tier.ToString(); if (tier != _lastLoggedTier) { _lastLoggedTier = tier; LogTray("Edition: " + tier); } }
                     else LogTray("GetLicenseInfo failed: " + lic.Message);
                     try
                     {
