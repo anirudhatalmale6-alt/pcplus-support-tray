@@ -102,7 +102,18 @@ namespace PCPlus.Service.Engine
         public string TacticalRmmApiKey => Get("tacticalRmmApiKey", "");
         public string WazuhManagerUrl => Get("wazuhManagerUrl", "");
         public string MeshCentralUrl => Get("meshCentralUrl", "https://mesh.pcpluscomputing.com");
-        public string DashboardApiUrl => Get("dashboardApiUrl", "");
+        // An old deploy script wrote the site name here ("Home", "Rai"...), which crashed the service at start-up
+        // (invalid URI). Anything that is not a real http(s) address means the PC Plus dashboard.
+        public string DashboardApiUrl
+        {
+            get
+            {
+                var v = Get("dashboardApiUrl", "").Trim();
+                if (v.Length == 0) return "";
+                return Uri.TryCreate(v, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp)
+                    ? v : "https://dashboard.pcpluscomputing.com";
+            }
+        }
         public string DashboardApiToken => Get("dashboardApiToken", "");
 
         // DNS / AdGuard Home
