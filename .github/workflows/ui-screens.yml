@@ -42,7 +42,7 @@ jobs:
           function StartService($tier) {
             # Same as a real install: a Windows service running as LocalSystem
             sc.exe stop PCPlusEndpoint | Out-Null; Start-Sleep -Seconds 5
-            $cfg = @{ autoUpdateInstall = "false"; autoUpdateIntervalHours = "999"; activeTier = $tier; dashboardTier = $tier; customerName = "PC Plus Test" }
+            $cfg = @{ autoUpdateInstall = "false"; autoUpdateIntervalHours = "999"; activeTier = $tier; dashboardTier = $tier; customerName = "PC Plus Test"; trayWatchdogEnabled = "false" }
             $cfg | ConvertTo-Json | Set-Content "$cfgDir\config.json"
             $exe = (Resolve-Path "out\Service\PCPlusService.exe").Path
             if (-not (Get-Service PCPlusEndpoint -ErrorAction SilentlyContinue)) { sc.exe create PCPlusEndpoint binPath= "`"$exe`"" start= demand | Out-Null }

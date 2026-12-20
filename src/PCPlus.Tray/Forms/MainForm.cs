@@ -4150,14 +4150,19 @@ namespace PCPlus.Tray.Forms
                     var healthResp = await Task.Run(() => _ipc.GetHealthSnapshotAsync());
                     if (healthResp.Success)
                     {
-                        _health = healthResp.GetData<HealthSnapshot>();
-                        if (_health != null) gotServiceData = true;
+                        // The service health monitor is off by default (CPU saving) and then reports zeros.
+                        // Only use it when it has real readings; otherwise the local monitor below fills in.
+                        var sh = healthResp.GetData<HealthSnapshot>();
+                        if (sh != null && (sh.CpuPercent > 0 || sh.RamPercent > 0)) { _health = sh; gotServiceData = true; }
                     }
 
-                    // Fetch security
+                    // Fetch security (keep the previous/default score until the first real scan has run)
                     var secResp = await Task.Run(() => _ipc.GetSecurityScoreAsync());
                     if (secResp.Success)
-                        _securityResult = secResp.GetData<SecurityScanResult>();
+                    {
+                        var sr = secResp.GetData<SecurityScanResult>();
+                        if (sr != null && sr.TotalScore > 0) _securityResult = sr;
+                    }
 
                     // Fetch service status
                     try
