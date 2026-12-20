@@ -68,6 +68,8 @@ namespace PCPlus.Core.IPC
             [IpcRequestType.RunSecurityScan] = CommandPermission.Operator,
             [IpcRequestType.RunMaintenance] = CommandPermission.Operator,
             [IpcRequestType.AcknowledgeAlert] = CommandPermission.Operator,
+            // Only installs PC Plus' own published releases (from the fixed GitHub repo), with rollback
+            [IpcRequestType.CheckForUpdates] = CommandPermission.Operator,
             [IpcRequestType.Authenticate] = CommandPermission.ReadOnly, // Auth itself is always allowed
 
             // Admin - dangerous operations requiring authorization

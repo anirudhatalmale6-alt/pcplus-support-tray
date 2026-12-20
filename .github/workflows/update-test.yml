@@ -154,3 +154,65 @@ jobs:
         with:
           name: new-updater-test
           path: out/
+  update-script:
+    # deploy/Update-PCPlusEndpoint.ps1 (what PC Plus runs from Tactical RMM), on Windows PowerShell 5.1 like Tactical:
+    #  A) a PC like Astro: old 5.24 + leftover nested folders + broken dashboard address "Home"
+    #  B) a PC like Dellmini: files there but the service was removed
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build the 5.28 package (root layout, same as a release)
+        shell: pwsh
+        run: |
+          dotnet publish src/PCPlus.Service/PCPlus.Service.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=5.28.0 -o "p/Service"
+          dotnet publish src/PCPlus.Tray/PCPlus.Tray.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=5.28.0 -o "p/Tray"
+          New-Item -ItemType Directory -Force -Path r | Out-Null
+          Copy-Item p\Service\* r\ -Recurse -Force
+          Copy-Item p\Tray r\Tray -Recurse -Force
+          Compress-Archive -Path r\* -DestinationPath C:\pkg528.zip
+      - name: A) Astro-like PC
+        shell: powershell
+        run: |
+          Add-Content "$env:windir\System32\drivers\etc\hosts" "`n127.0.0.1 dashboard.pcpluscomputing.com"
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          $root = "$env:ProgramFiles\PC Plus\Endpoint Protection"
+          $rel = Invoke-RestMethod -Headers @{ 'User-Agent' = 'test' } https://api.github.com/repos/anirudhatalmale6-alt/pcplus-support-tray/releases/tags/v5.24.0
+          Invoke-WebRequest (($rel.assets | Where-Object { $_.name -like '*Endpoint*Installer*.zip' }).browser_download_url) -OutFile old.zip -UseBasicParsing
+          Expand-Archive old.zip -DestinationPath x -Force
+          New-Item -ItemType Directory -Force -Path "$root\Service\Tray","$root\Service\backup-4.31.0","$root\Tray","$env:ProgramData\PCPlusEndpoint\Logs" | Out-Null
+          $svc = Get-ChildItem x -Recurse -Filter PCPlusService.exe | Select-Object -First 1
+          Copy-Item "$($svc.DirectoryName)\*" "$root\Service" -Recurse -Force
+          $tray = Get-ChildItem x -Recurse -Filter PCPlusTray.exe | Select-Object -First 1
+          Copy-Item "$($tray.DirectoryName)\*" "$root\Service\Tray" -Recurse -Force
+          '{ "dashboardApiUrl": "Home", "companyName": "Surrey", "deviceId": "TEST-ASTRO", "autoUpdateInstall": "false", "trayWatchdogEnabled": "false" }' | Set-Content "$env:ProgramData\PCPlusEndpoint\config.json"
+          sc.exe create PCPlusEndpoint binPath= "`"$root\Service\PCPlusService.exe`"" start= auto | Out-Null
+          sc.exe start PCPlusEndpoint | Out-Null
+          Start-Sleep -Seconds 30
+          "A before: service v$((Get-Item "$root\Service\PCPlusService.exe").VersionInfo.ProductVersion) $((Get-Service PCPlusEndpoint).Status)" | Out-File out\result.txt
+          & .\deploy\Update-PCPlusEndpoint.ps1 -ZipPath C:\pkg528.zip -Beta *>&1 | Out-File out\A-script.txt
+          "A exit code: $LASTEXITCODE" | Out-File out\result.txt -Append
+          "A after: service v$((Get-Item "$root\Service\PCPlusService.exe").VersionInfo.ProductVersion) $((Get-Service PCPlusEndpoint).Status) start=$((Get-CimInstance Win32_Service -Filter "Name='PCPlusEndpoint'").StartMode)" | Out-File out\result.txt -Append
+          "A tray: v$((Get-Item "$root\Tray\PCPlusTray.exe").VersionInfo.ProductVersion)" | Out-File out\result.txt -Append
+          "A root dirs: $((Get-ChildItem $root -Directory | ForEach-Object Name) -join ',')  Service dirs: $((Get-ChildItem "$root\Service" -Directory | ForEach-Object Name) -join ',')" | Out-File out\result.txt -Append
+          "A config: $((Get-Content "$env:ProgramData\PCPlusEndpoint\config.json" -Raw) -replace '\s+',' ')" | Out-File out\result.txt -Append
+      - name: B) Dellmini-like PC (service removed, files left)
+        shell: powershell
+        run: |
+          $root = "$env:ProgramFiles\PC Plus\Endpoint Protection"
+          sc.exe stop PCPlusEndpoint | Out-Null; Start-Sleep 5; sc.exe delete PCPlusEndpoint | Out-Null; Start-Sleep 3
+          "B before: service registered = $([bool](Get-Service PCPlusEndpoint -ErrorAction SilentlyContinue))" | Out-File out\result.txt -Append
+          & .\deploy\Update-PCPlusEndpoint.ps1 -ZipPath C:\pkg528.zip *>&1 | Out-File out\B-script.txt
+          "B exit code: $LASTEXITCODE" | Out-File out\result.txt -Append
+          "B after: $((Get-Service PCPlusEndpoint).Status) start=$((Get-CimInstance Win32_Service -Filter "Name='PCPlusEndpoint'").StartMode) v$((Get-Item "$root\Service\PCPlusService.exe").VersionInfo.ProductVersion)" | Out-File out\result.txt -Append
+          Start-Sleep 20
+          Copy-Item "$env:ProgramData\PCPlusEndpoint\Logs\*" out\ -Recurse -ErrorAction SilentlyContinue
+          sc.exe stop PCPlusEndpoint | Out-Null
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-script-test
+          path: out/

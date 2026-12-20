@@ -213,4 +213,9 @@ jobs:
             deploy/RMM-Deploy-v4.ps1
             deploy/RMM-Deploy-v5.ps1
             deploy/RMM-Deploy-Full.ps1
+            deploy/Update-PCPlusEndpoint.ps1
           generate_release_notes: true
+          # ALWAYS a pre-release: only PCs on the beta channel take it. Customers (releases/latest) never see a
+          # pre-release. Going public is a separate, deliberate step:  gh release edit vX.Y.Z --prerelease=false --latest
+          prerelease: true
+          make_latest: false
