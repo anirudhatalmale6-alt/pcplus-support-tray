@@ -204,7 +204,7 @@ namespace PCPlus.Core.IPC
                     NamedPipeServerStream.MaxAllowedServerInstances,
                     PipeTransmissionMode.Byte,
                     PipeOptions.Asynchronous,
-                    0, 0,
+                    64 * 1024, 64 * 1024,   // real buffers (0 = writes block until the other side reads)
                     pipeSecurity);
             }
             catch
@@ -216,7 +216,8 @@ namespace PCPlus.Core.IPC
                     PipeDirection.InOut,
                     NamedPipeServerStream.MaxAllowedServerInstances,
                     PipeTransmissionMode.Byte,
-                    PipeOptions.Asynchronous);
+                    PipeOptions.Asynchronous,
+                    64 * 1024, 64 * 1024);
             }
         }
 
@@ -464,7 +465,7 @@ namespace PCPlus.Core.IPC
                 _pipe = pipe;
                 ClientUser = clientUser;
                 _reader = new StreamReader(pipe, Encoding.UTF8);
-                _writer = new StreamWriter(pipe, Encoding.UTF8) { AutoFlush = true };
+                _writer = new StreamWriter(pipe, new UTF8Encoding(false)) { AutoFlush = true };
             }
 
             /// <summary>Returns true if under rate limit.</summary>

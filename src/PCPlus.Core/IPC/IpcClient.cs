@@ -50,6 +50,17 @@ namespace PCPlus.Core.IPC
             }
             catch { }
         }
+        private void RaiseConnectionChanged(bool connected)
+        {
+            var handler = OnConnectionChanged;
+            if (handler == null) return;
+            _ = Task.Run(() =>
+            {
+                try { handler(connected); }
+                catch (Exception ex) { Log($"OnConnectionChanged handler error: {ex.Message}"); }
+            });
+        }
+
         public bool IsAuthenticated => _session != null && _session.ExpiresAt > DateTime.UtcNow;
         public CommandPermission PermissionLevel => _session?.PermissionLevel ?? CommandPermission.ReadOnly;
 
@@ -80,12 +91,13 @@ namespace PCPlus.Core.IPC
                 Log("ConnectAsync: pipe connected!");
                 _pipe = newPipe;
                 _reader = new StreamReader(_pipe, Encoding.UTF8);
-                _writer = new StreamWriter(_pipe, Encoding.UTF8) { AutoFlush = true };
+                _writer = new StreamWriter(_pipe, new UTF8Encoding(false)) { AutoFlush = true };
 
                 _listenerCts = new CancellationTokenSource();
                 _listenerTask = ListenAsync(_listenerCts.Token);
 
-                OnConnectionChanged?.Invoke(true);
+                // Raise "connected" on the thread pool: a slow or UI-bound handler must never delay sign-in
+                RaiseConnectionChanged(true);
 
                 Log("ConnectAsync: authenticating...");
                 var authResult = await AuthenticateAsync();
@@ -303,7 +315,7 @@ namespace PCPlus.Core.IPC
                 _pipe = null;
                 _reader = null;
                 _writer = null;
-                OnConnectionChanged?.Invoke(false);
+                RaiseConnectionChanged(false);
             }
         }
 

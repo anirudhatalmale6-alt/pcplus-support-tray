@@ -42,12 +42,16 @@ namespace PCPlus.Tray
             _ipc = new IpcClient();
             _localFallback = new LocalFallback();
             _ipc.OnNotification += HandleNotification;
+            // Built before Application.Run, so create the UI context explicitly on this (UI) thread
+            var ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
             _ipc.OnConnectionChanged += connected =>
             {
                 if (connected) { try { _supportCenter?.RefreshEdition(); } catch { } }
                 if (_serviceConnected == connected) return;
                 _serviceConnected = connected;
-                UpdateTrayIcon();
+                // Tray icon belongs to the UI thread
+                if (ui != null) ui.Post(_ => { try { UpdateTrayIcon(); } catch { } }, null);
+                else { try { UpdateTrayIcon(); } catch { } }
 
                 // Only run local health polling when the service is NOT connected
                 if (connected)
