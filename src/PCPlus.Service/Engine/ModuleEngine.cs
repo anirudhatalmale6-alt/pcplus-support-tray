@@ -255,7 +255,7 @@ namespace PCPlus.Service.Engine
                         GetServiceStatus()),
 
                     IpcRequestType.GetAllModuleStatuses => IpcResponse.Ok(request.Id,
-                        _modules.Values.Select(m => m.GetStatus()).ToList()),
+                        _modules.Values.Select(SafeStatus).ToList()),
 
                     IpcRequestType.GetRecentAlerts => HandleGetAlerts(request),
 
@@ -501,12 +501,31 @@ namespace PCPlus.Service.Engine
             StartedAt = _startedAt,
             Uptime = DateTime.UtcNow - _startedAt,
             License = License,
-            Modules = _modules.Values.Select(m => m.GetStatus()).ToList(),
-            ActiveAlertCount = _alerts.Count(a => !a.Acknowledged),
+            // One module failing (e.g. a paid module that is not running on a Free PC) must not break the whole status
+            Modules = _modules.Values.Select(SafeStatus).ToList(),
+            ActiveAlertCount = SafeAlertCount(),
             LockdownActive = _modules.TryGetValue("ransomware", out var rm)
-                && rm.IsRunning && rm.GetStatus().Metrics.TryGetValue("lockdownActive", out var la)
+                && rm.IsRunning && SafeStatus(rm).Metrics.TryGetValue("lockdownActive", out var la)
                 && la is true
         };
+
+        private static ModuleStatus SafeStatus(IModule m)
+        {
+            try { return m.GetStatus() ?? new ModuleStatus { ModuleId = m.Id, ModuleName = m.Name, IsRunning = m.IsRunning }; }
+            catch
+            {
+                bool running = false;
+                try { running = m.IsRunning; } catch { }
+                return new ModuleStatus { ModuleId = m.Id, ModuleName = m.Name, IsRunning = running,
+                    RequiredTier = m.RequiredTier, StatusText = running ? "Running" : "Not active" };
+            }
+        }
+
+        private int SafeAlertCount()
+        {
+            try { lock (_alerts) return _alerts.Count(a => !a.Acknowledged); }
+            catch { return 0; }
+        }
 
         private static bool IsLocalAdmin(string username)
         {
