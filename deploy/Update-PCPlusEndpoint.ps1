@@ -32,7 +32,8 @@ $TrayDir     = "$Root\Tray"
 $DataDir     = "$env:ProgramData\PCPlusEndpoint"
 $ConfigPath  = "$DataDir\config.json"
 $DefaultDash = "https://dashboard.pcpluscomputing.com"
-$Work        = "$env:ProgramData\PCPlusEndpoint\update-work"
+# Outside the PC Plus data folder (the running service protects that one); unique per run
+$Work        = "$env:windir\Temp\pcplus-update-script-$(Get-Date -Format yyyyMMddHHmmss)"
 $LogFile     = "$DataDir\Logs\updates.log"
 
 New-Item -ItemType Directory -Force -Path "$DataDir\Logs", $SvcDir, $TrayDir | Out-Null
@@ -51,7 +52,7 @@ if (-not $oldVer) { $oldVer = FileVer "$Root\PCPlusService.exe" }
 Log "Update started on $env:COMPUTERNAME. Installed: v$(if ($oldVer) { $oldVer } else { 'none' })"
 
 # ---- 1. Get the package ----
-if (Test-Path $Work) { Remove-Item $Work -Recurse -Force }
+Get-ChildItem "$env:windir\Temp" -Directory -Filter "pcplus-update-script-*" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
 $zip = "$Work\package.zip"
 if ($ZipPath) {
